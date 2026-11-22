@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.1 — 2026-11-21
+
+### Fixes
+- The guide button no longer leaves its overview tooltip ("Open First Aid with the leveling guide.") showing after the profession opens; the tooltip updates for the new page, or hides if the button moved out from under the mouse.
+
 ## 2.3.0 — 2026-11-21
 
 ### Recipe learn levels
