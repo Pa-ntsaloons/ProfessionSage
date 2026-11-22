@@ -50,6 +50,16 @@ local function anchorButton()
     page and page:GetFrameLevel() + 10 or 0))
   button:SetChecked(Panel:IsShown())
   button:Show()
+  -- A tooltip already up was written for the old page ("Open First Aid ..."
+  -- on the overview): rewrite it for this one, or hide it if the button
+  -- moved out from under the mouse.
+  if GameTooltip:IsOwned(button) then
+    if button:IsMouseOver() then
+      button:GetScript("OnEnter")(button)
+    else
+      GameTooltip:Hide()
+    end
+  end
 end
 
 local function openFromOverview()
