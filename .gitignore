@@ -1,5 +1,6 @@
 .vscode/
-*.zip
-dist/
+Thumbs.db
+desktop.ini
+.DS_Store
 tools/.cache/
 __pycache__/
