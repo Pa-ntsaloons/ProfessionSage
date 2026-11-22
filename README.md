@@ -20,7 +20,7 @@ Profit on every recipe, the best route to your target skill, and where to gather
 
 Without them the addon uses vendor prices, and remembers trainers, vendors and prices as you visit them.
 
-## Commands
+## Slash commands
 - `/sage`: open or close the guide (with a profession open)
 - `/sage profit`: show or hide profit next to recipes
 - `/sage cut <percent>`: auction house cut used for profit (default 5)
@@ -30,12 +30,29 @@ Without them the addon uses vendor prices, and remembers trainers, vendors and p
 ## Recipe data
 Recipes, skill-up colors and materials are generated from the WoW Forever client's own data (`tools/build_data.py`). The skill needed for trainer recipes isn't in the client data, so it comes from a checked list for WoW Forever where known, and is estimated otherwise until you open that profession's trainer. The gathering guide follows the classic leveling zones.
 
-## Install / update
-Copy this folder to `World of Warcraft\_forever_\Interface\AddOns\ProfessionSage`.
+## Install
+1. Download the latest zip from CurseForge or from `releases/` in this repository.
+2. Extract it into `World of Warcraft\_forever_\Interface\AddOns\`, so you have `AddOns\ProfessionSage\ProfessionSage.toc`.
+3. Restart the game (or `/reload` if you're updating and no files were added).
+
 If a client patch changes the interface version, update `## Interface:` in the .toc (`/dump select(4, GetBuildInfo())` in game).
+
+## Usage
+- Open a profession. Profit shows next to every recipe; hover one for the breakdown.
+- Click the book button in the title bar, next to the close button, to open the leveling guide. Set a target skill and follow the route; hover any step for details, click a trainer or rank step for a waypoint.
+- Under a recipe, set an amount next to **Plan** to see what you're short of. Tick the checkbox to get the materials popup.
+- Hover herbs, ore veins and skinnable creatures to see the skill they need.
 
 ## Updating the recipe data
 `python tools/build_data.py <build>` downloads the client tables for that build from wago.tools and rewrites `Data.lua`.
+
+## Building a release
+1. Set `## Version:` in `ProfessionSage.toc` and add a `## <version>` section at the top of `CHANGELOG.md`.
+2. Run `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
+3. It writes `releases\ProfessionSage-<version>.zip` (the .toc, the files it loads, and LICENSE) and copies that version's changelog to the clipboard for CurseForge. The CurseForge description and images are in `media/`.
+
+## Bug reports
+Open an issue at https://github.com/Pa-ntsaloons/ProfessionSage/issues. Type `/sage errors` in game and include what it says, plus what you were doing.
 
 ## License
 MIT
