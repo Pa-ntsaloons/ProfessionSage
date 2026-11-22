@@ -41,6 +41,7 @@ Pick a target skill and the gathering guide lays out each skill range on the way
 - **Questie**: vendors, drops, quests and trainers for each recipe.
 - **GatherMate2**: sorts gathering zones by the nodes you've found.
 - **Syndicator** (or Baganator): shows which of your other characters have the materials you need.
+- **ClassicUI Forever**: works with its classic trade skill window.
 
 Without them, Profession Sage uses vendor prices and remembers trainers, vendors and prices as you visit them.
 

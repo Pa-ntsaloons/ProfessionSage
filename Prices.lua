@@ -50,13 +50,41 @@ function Prices.Buy(item)
   end
 end
 
--- Adds "Vendor price" or "Auction price" for buying one, when known.
+-- Grey "(vendor)" after a price that comes from a merchant, else "".
+function Prices.BuyTag(source)
+  return source == "vendor" and " |cffa0a0a0(vendor)|r" or ""
+end
+
+-- Adds the price for buying one, when known: the merchant price when a vendor
+-- sells it for less than the AH (with the AH price under it for comparison).
 function Prices.AddBuyLine(tooltip, item)
   local buy, source = Prices.Buy(item)
-  if buy then
-    tooltip:AddLine(" ")
-    ns.TooltipPair(tooltip, source == "vendor" and "Vendor price" or "Auction price", ns.Coins(buy))
+  if not buy then
+    return
   end
+  tooltip:AddLine(" ")
+  if source == "vendor" then
+    ns.TooltipPair(tooltip, "Buy from a vendor", ns.Coins(buy))
+    local auction = Prices.Auction(item)
+    if auction then
+      tooltip:AddDoubleLine("Auction price", ns.Coins(auction), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+    end
+  else
+    ns.TooltipPair(tooltip, "Auction price", ns.Coins(buy))
+  end
+end
+
+-- Names of a recipe's reagents priced at a merchant, or nil.
+function Prices.VendorReagents(recipe)
+  local names
+  for _, reagent in ipairs(recipe.reagents) do
+    local _, source = Prices.Buy(reagent.item)
+    if source == "vendor" then
+      names = names or {}
+      table.insert(names, ns.ItemName(reagent.item) or ("item " .. reagent.item))
+    end
+  end
+  return names
 end
 
 -- What one sells for: the better of the auction price (after the AH cut) and

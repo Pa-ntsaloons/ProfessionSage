@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.4.0 — 2026-11-21
+
+### ClassicUI Forever
+- Works with ClassicUI Forever's classic trade skill window: the guide sits right beside it, and the guide button becomes a side tab under its profession tabs instead of crowding its title bar.
+- Its recipe list shows profit next to each recipe, and hovering a recipe shows the Profession Sage tooltip.
+- The Plan amount, its status and the materials popup are back, in its recipe details next to "To Craft" and "Profit".
+- Beside it, the guide uses its stone background and framed list, so the two windows match.
+
+### Prices
+- Materials bought from a vendor are easier to spot: the shopping list and route tooltips mark them "(vendor)", recipe tooltips list which materials use a vendor price, and the material tooltip says "Buy from a vendor" with the auction price under it for comparison.
+- The price note at the bottom of the guide no longer runs past the edge of the panel.
+
 ## 2.3.1 — 2026-11-21
 
 ### Fixes

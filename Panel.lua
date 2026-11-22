@@ -20,6 +20,7 @@ local frame, scrollBox, routeButton, shoppingButton
 local header, skillText, targetSlider, onlyKnownCheck, useBagsCheck
 local totalText, totalSub, sourceText, trackButton, auctionatorButton
 local targetLabel, targetBox, modeButton, routeModeControl
+local panelBg, listInset
 local gatherView = {}  -- [skill line] = "craft" when Mining shows its smelting route
 local mode = "route"
 local current  -- { skillLine, skill, maxRank, target, result, gathering }
@@ -275,7 +276,7 @@ function Panel:RefreshNow()
   if not Prices.HasAuctionator() then
     sourceText:SetText("Auctionator not found: only vendor prices are used.")
   else
-    sourceText:SetText("Prices from Auctionator. Scan the AH for fresher numbers.")
+    sourceText:SetText("Prices: Auctionator, or a vendor when cheaper.")
   end
   auctionatorButton:SetEnabled(Prices.HasAuctionator())
   updateTabs()
@@ -328,8 +329,10 @@ end
 
 -- Blizzard's profession side tabs sit between the window and the guide:
 -- leave room for them, measured from where they actually end.
-local function sideTabsGap()
-  local right = ProfessionsFrame:GetRight()
+-- classic: beside ClassicUI Forever's window, which moves and hides some of
+-- Blizzard's tabs, so only count tabs you can see that sit against its edge.
+local function sideTabsGap(host, classic)
+  local right = host:GetRight()
   local edge
   local tabs = { ProfessionsFrame.ProfessionsOverviewTab }
   for _, professionTab in ipairs(ProfessionsFrame.rightProfessionTabs or {}) do
@@ -337,6 +340,13 @@ local function sideTabsGap()
   end
   for _, sideTab in ipairs(tabs) do
     local tabRight = sideTab and sideTab:IsShown() and sideTab:GetRight()
+    if tabRight and classic then
+      local left = sideTab:GetLeft()
+      if not sideTab:IsVisible() or sideTab:GetEffectiveAlpha() < 0.05
+          or not (left and right and left < right + 20) then
+        tabRight = nil
+      end
+    end
     if tabRight and (not edge or tabRight > edge) then
       edge = tabRight
     end
@@ -347,11 +357,64 @@ local function sideTabsGap()
   return TAB_GAP + 14
 end
 
+-- Beside ClassicUI Forever's window: its stone background and its framed,
+-- dark list box, so the two windows look like a pair.
+local CLASSIC_MEDIA = "Interface\\AddOns\\ClassicUIForever\\Media\\"
+local classicLook, classicListBox
+
+local function setClassicLook(on)
+  if classicLook == on or not (panelBg and listInset and scrollBox) then
+    return
+  end
+  classicLook = on
+  if on then
+    panelBg:SetTexture(CLASSIC_MEDIA .. "UI-Background-Rock", "REPEAT", "REPEAT")
+    panelBg:SetHorizTile(true)
+    panelBg:SetVertTile(true)
+    panelBg:SetVertexColor(1, 1, 1, 1)
+  else
+    panelBg:SetHorizTile(false)
+    panelBg:SetVertTile(false)
+    panelBg:SetColorTexture(0.07, 0.06, 0.05, 0.96)
+  end
+
+  if on and not classicListBox then
+    classicListBox = CreateFrame("Frame", nil, listInset, "BackdropTemplate")
+    classicListBox:SetAllPoints(listInset)
+    classicListBox:SetFrameLevel(listInset:GetFrameLevel())
+    classicListBox:SetBackdrop({
+      edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+      edgeSize = 16,
+      insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    local floor = classicListBox:CreateTexture(nil, "BACKGROUND")
+    floor:SetPoint("TOPLEFT", 4, -4)
+    floor:SetPoint("BOTTOMRIGHT", -4, 4)
+    floor:SetTexture(CLASSIC_MEDIA .. "UI-Background-Marble", "REPEAT", "REPEAT")
+    floor:SetHorizTile(true)
+    floor:SetVertTile(true)
+    local shade = classicListBox:CreateTexture(nil, "BACKGROUND", nil, 1)
+    shade:SetAllPoints(floor)
+    shade:SetColorTexture(0, 0, 0, 0.6)
+    scrollBox:SetFrameLevel(listInset:GetFrameLevel() + 3)
+  end
+  if classicListBox then
+    classicListBox:SetShown(on)
+  end
+  for _, key in ipairs({ "Bg", "NineSlice" }) do
+    if listInset[key] then
+      listInset[key]:SetShown(not on)
+    end
+  end
+end
+
 local function placePanel()
   frame:ClearAllPoints()
-  local gap = sideTabsGap()
-  frame:SetPoint("TOPLEFT", ProfessionsFrame, "TOPRIGHT", gap, 0)
-  frame:SetPoint("BOTTOMLEFT", ProfessionsFrame, "BOTTOMRIGHT", gap, 0)
+  local host, classic = ns.ProfessionHost()
+  setClassicLook(classic)
+  local gap = sideTabsGap(host, classic)
+  frame:SetPoint("TOPLEFT", host, "TOPRIGHT", gap, 0)
+  frame:SetPoint("BOTTOMLEFT", host, "BOTTOMRIGHT", gap, 0)
 end
 
 -- Target skill: a slider and a box you can type a number in.
@@ -479,6 +542,7 @@ local function createList()
   local inset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
   inset:SetPoint("TOPLEFT", 10, -152)
   inset:SetPoint("BOTTOMRIGHT", -10, 88)
+  listInset = inset
 
   scrollBox = CreateFrame("Frame", nil, inset, "WowScrollBoxList")
   scrollBox:SetPoint("TOPLEFT", 4, -4)
@@ -541,7 +605,10 @@ local function createFooter()
   auctionatorButton:SetPoint("BOTTOMRIGHT", -12, 20)
 
   sourceText = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-  sourceText:SetPoint("BOTTOM", 0, 6)
+  sourceText:SetPoint("BOTTOMLEFT", 12, 6)
+  sourceText:SetPoint("BOTTOMRIGHT", -12, 6)
+  sourceText:SetJustifyH("CENTER")
+  sourceText:SetWordWrap(false)
 end
 
 local function createPanel()
@@ -568,10 +635,10 @@ local function createPanel()
   end
 
   -- Background like Blizzard's panels.
-  local bg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
-  bg:SetPoint("TOPLEFT", 2, -21)
-  bg:SetPoint("BOTTOMRIGHT", -2, 2)
-  bg:SetColorTexture(0.07, 0.06, 0.05, 0.96)
+  panelBg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
+  panelBg:SetPoint("TOPLEFT", 2, -21)
+  panelBg:SetPoint("BOTTOMRIGHT", -2, 2)
+  panelBg:SetColorTexture(0.07, 0.06, 0.05, 0.96)
 
   header = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   header:SetPoint("TOPLEFT", 64, -32)
@@ -639,6 +706,20 @@ function Panel:IsShown()
   return frame ~= nil and frame:IsShown()
 end
 
+-- Shows or hides the guide with the window it sits beside, keeping the
+-- saved choice (ClassicUI.lua).
+function Panel:Show()
+  if frame and ns.db.panelShown then
+    frame:Show()
+  end
+end
+
+function Panel:Hide()
+  if frame then
+    frame:Hide()
+  end
+end
+
 -- Moves the panel clear of Blizzard's side tabs (they change with the page).
 function Panel:Place()
   if frame and frame:IsShown() then
@@ -650,13 +731,25 @@ ns.OnProfessionsLoaded(function()
   createPanel()
   -- The guide sits beside the crafting page, not Blizzard's professions overview.
   local page = ProfessionsFrame.CraftingPage
+  -- With ClassicUI Forever, Blizzard's page stays "shown" off screen while
+  -- ClassicUI's own window is up, or covered: follow ClassicUI's window instead.
+  local function wanted()
+    if not (ns.db.panelShown and page:IsShown()) then
+      return false
+    end
+    if ns.ClassicUI and ns.ClassicUI.Active() then
+      local classic = ns.ClassicUI.TradePanel()
+      return classic ~= nil and classic:IsShown()
+    end
+    return true
+  end
   page:HookScript("OnShow", function()
-    if ns.db.panelShown then frame:Show() end
+    if wanted() then frame:Show() end
   end)
   page:HookScript("OnHide", function()
     frame:Hide()
   end)
-  if ns.db.panelShown and page:IsShown() then
+  if wanted() then
     frame:Show()
   end
 end)

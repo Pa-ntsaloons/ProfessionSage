@@ -17,6 +17,7 @@ Profit on every recipe, the best route to your target skill, and where to gather
 - Questie: vendors, drops, quests and trainers for each recipe.
 - GatherMate2: sorts gathering zones by the nodes you've found.
 - Syndicator (or Baganator): shows which of your other characters have the materials you need.
+- ClassicUI Forever: works with its classic trade skill window.
 
 Without them the addon uses vendor prices, and remembers trainers, vendors and prices as you visit them.
 

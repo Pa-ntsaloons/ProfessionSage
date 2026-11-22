@@ -40,8 +40,9 @@ local function craftTooltip(row, step)
   GameTooltip:AddLine(" ")
   for _, reagent in ipairs(recipe.reagents) do
     local name, icon = ns.ItemLabel(reagent.item)
-    local price = Prices.Buy(reagent.item)
-    GameTooltip:AddDoubleLine(string.format("|T%s:0|t %s x%d", icon or ICON_UNKNOWN, name, reagent.count * step.crafts),
+    local price, source = Prices.Buy(reagent.item)
+    GameTooltip:AddDoubleLine(
+      string.format("|T%s:0|t %s x%d", icon or ICON_UNKNOWN, name, reagent.count * step.crafts) .. Prices.BuyTag(source),
       price and ns.Money(price * reagent.count * step.crafts) or "|cff808080no price|r", 1, 1, 1, 1, 1, 1)
   end
   GameTooltip:AddLine(" ")
@@ -311,10 +312,10 @@ function draw.item(row, entry)
   row.icon:SetTexture(icon or ICON_UNKNOWN)
   -- Still needed and your other characters have some (Syndicator).
   local alts = missing > 0 and ns.AltCounts(entry.item) or 0
-  row.left:SetText(name .. (alts > 0 and string.format(" |cff8fb8ff(alts %d)|r", alts) or ""))
+  local price, source = Prices.Buy(entry.item)
+  row.left:SetText(name .. Prices.BuyTag(source) .. (alts > 0 and string.format(" |cff8fb8ff(alts %d)|r", alts) or ""))
   local countText = missing == 0 and string.format("|cff40c040%d/%d|r", entry.count, entry.count)
     or (have > 0 and string.format("%d |cffa0a0a0(have %d)|r", missing, have) or tostring(missing))
-  local price = Prices.Buy(entry.item)
   row.right:SetText(countText .. "  " .. (missing > 0 and (price and ns.Money(price * missing) or "|cff808080?|r") or ""))
   onHover(row, function(tooltip)
     tooltip:SetItemByID(entry.item)

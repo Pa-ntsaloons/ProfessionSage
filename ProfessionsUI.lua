@@ -59,6 +59,10 @@ function ns.AddRecipeTooltip(tooltip, recipe, crafts)
   end
   if cost then
     ns.TooltipPair(tooltip, "Materials", ns.Money(cost * crafts))
+    local fromVendor = Prices.VendorReagents(recipe)
+    if fromVendor then
+      tooltip:AddLine("Vendor price for: " .. table.concat(fromVendor, ", "), 0.6, 0.6, 0.6, true)
+    end
   end
   if value and cost then
     ns.TooltipPair(tooltip, "Profit", ns.Profit((value - cost) * crafts))
@@ -152,6 +156,9 @@ local function refreshRows()
   local list = ProfessionsFrame and ProfessionsFrame.CraftingPage.RecipeList
   if list and list:IsVisible() then
     list.ScrollBox:ForEachFrame(decorateRow)
+  end
+  if ns.ClassicUI then
+    ns.ClassicUI.RefreshRows()
   end
 end
 ns.RefreshRows = refreshRows
@@ -354,6 +361,11 @@ local plan = {}
 ns.Plan = plan
 
 local function selectedRecipe()
+  -- ClassicUI Forever's window, when it replaces Blizzard's.
+  if ns.ClassicUI and ns.ClassicUI.Active() then
+    local id = ns.ClassicUI.SelectedRecipeID()
+    return id and Recipes.Get(id), id and C_TradeSkillUI.GetRecipeInfo(id)
+  end
   local form = ProfessionsFrame and ProfessionsFrame.CraftingPage.SchematicForm
   local info = form and form.GetRecipeInfo and form:GetRecipeInfo()
   return info and Recipes.Get(info.recipeID), info
@@ -415,18 +427,41 @@ function plan:Update(fromUser)
     return
   end
 
-  -- Stay clear of Blizzard's quality checkbox when it's showing.
-  local form = ProfessionsFrame.CraftingPage.SchematicForm
-  local quality = form.AllocateBestQualityCheckbox
-  self.holder:ClearAllPoints()
-  self.holder:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 14, (quality and quality:IsShown()) and 46 or 10)
+  local classic = ns.ClassicUI and ns.ClassicUI.ShownPanel()
+  if classic then
+    -- ClassicUI Forever: right of its "To Craft" / "Profit" lines, with the
+    -- status under the amount.
+    local detail = classic.detail
+    if self.holder:GetParent() ~= detail then
+      self.holder:SetParent(detail)
+    end
+    self.holder:SetFrameLevel(detail:GetFrameLevel() + 10)
+    self.holder:SetSize(self.classicWidth, 24)
+    self.holder:ClearAllPoints()
+    self.holder:SetPoint("TOPRIGHT", detail, "TOPRIGHT", -10, -42)
+    self.status:ClearAllPoints()
+    self.status:SetPoint("TOPRIGHT", self.holder, "BOTTOMRIGHT", -4, 0)
+    self.status:SetJustifyH("RIGHT")
+  else
+    local form = ProfessionsFrame.CraftingPage.SchematicForm
+    if self.holder:GetParent() ~= form then
+      self.holder:SetParent(form)
+      self.holder:SetFrameLevel(form:GetFrameLevel() + 10)
+    end
+    self.holder:SetSize(300, 24)
+    -- Stay clear of Blizzard's quality checkbox when it's showing.
+    local quality = form.AllocateBestQualityCheckbox
+    self.holder:ClearAllPoints()
+    self.holder:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 14, (quality and quality:IsShown()) and 46 or 10)
 
-  -- Keep the status clear of Blizzard's "Track Recipe" checkbox.
-  local track = form.TrackRecipeCheckbox
-  self.status:ClearAllPoints()
-  self.status:SetPoint("LEFT", self.box, "RIGHT", self.statusGap, 0)
-  if track and track:IsShown() then
-    self.status:SetPoint("RIGHT", track, "LEFT", -4, 0)
+    -- Keep the status clear of Blizzard's "Track Recipe" checkbox.
+    local track = form.TrackRecipeCheckbox
+    self.status:ClearAllPoints()
+    self.status:SetJustifyH("LEFT")
+    self.status:SetPoint("LEFT", self.box, "RIGHT", self.statusGap, 0)
+    if track and track:IsShown() then
+      self.status:SetPoint("RIGHT", track, "LEFT", -4, 0)
+    end
   end
 
   local crafts = self.box:GetValue()
@@ -510,6 +545,9 @@ local function createPlanControls()
   end
   box:SetPoint("LEFT", label, "RIGHT", ok and 26 or 10, 0)
   plan.box = box
+  -- Just the check, label and amount (with its arrows): ClassicUI Forever's
+  -- layout puts the status on the line below.
+  plan.classicWidth = math.ceil(18 + label:GetStringWidth() + (ok and 26 or 10) + box:GetWidth() + (ok and 28 or 6))
 
   local status = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   plan.statusGap = ok and 28 or 10
