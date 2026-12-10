@@ -25,11 +25,26 @@ end
 --------------------------------------------------------------------------------
 
 ns.MAX_SKILL = 300
+-- level = character level the rank needs (classic's; trainers you visit
+-- correct it, see ns.RankLevel).
 ns.RANK_STEPS = {
-  { at = 75, rank = 1, name = "Journeyman" },
-  { at = 150, rank = 2, name = "Expert" },
-  { at = 225, rank = 3, name = "Artisan" },
+  { at = 75, rank = 1, name = "Journeyman", level = 10 },
+  { at = 150, rank = 2, name = "Expert", level = 20 },
+  { at = 225, rank = 3, name = "Artisan", level = 35 },
 }
+
+-- Character level needed to train a rank ("Expert"), or nil.
+function ns.RankLevel(rankName)
+  local seen = ns.db and ns.db.rankLevels and ns.db.rankLevels[rankName]
+  if seen then
+    return seen
+  end
+  for _, step in ipairs(ns.RANK_STEPS) do
+    if step.name == rankName then
+      return step.level
+    end
+  end
+end
 
 local playerFaction
 -- "Alliance" or "Horde".
@@ -173,8 +188,14 @@ local ACCOUNT_DEFAULTS = {
   useBags = true,         -- count what you already have
   routeFilter = false,    -- recipe list: show only the leveling route, in order
   planPopup = true,       -- Plan to make: open the materials popup when you're short
+  nodeTooltips = false,   -- skill a herb, ore node or skinnable creature needs (/sage nodes)
+  minimapButton = true,   -- the minimap button (Options.lua)
   vendorPrices = {},      -- [item] = copper, learned at merchants
   learnAt = {},           -- [recipe spell] = skill a trainer requires
+  levelAt = {},           -- [recipe spell] = character level a trainer requires
+  rankLevels = {},        -- [rank name] = character level a trainer requires
+  live = {},              -- [recipe spell] = what the game shows that differs from Data.lua
+  guides = {},            -- [id] = a leveling guide you made or imported (Guides.lua)
   recipeVendors = {},     -- [recipe item] = { [vendor name] = zone }, from visits
   trainers = {},          -- [skill line] = { [trainer name] = { zone, title } }, from visits
   tracker = { point = "RIGHT", x = -60, y = 120 },
@@ -184,6 +205,8 @@ local CHARACTER_DEFAULTS = {
   known = {},     -- [skill line] = { [recipe spell] = true }
   targets = {},   -- [skill line] = target skill for the leveling guide
   shopping = nil, -- what the materials popup is tracking, if anything
+  routes = {},    -- [skill line] = the route being followed (see Planner.Route)
+  activeGuides = {}, -- [skill line] = id of the guide being followed instead
 }
 
 local function fillDefaults(target, defaults)
@@ -375,9 +398,19 @@ local function altPlaces(alt)
   return linkColor(table.concat(parts, ", "))
 end
 
+-- Whether Syndicator already adds who has an item to item tooltips.
+function ns.SyndicatorShowsItems()
+  return Syndicator ~= nil and type(SYNDICATOR_CONFIG) == "table"
+    and SYNDICATOR_CONFIG.show_inventory_tooltips ~= false
+end
+
 -- Adds who else has this item, laid out like Syndicator's tooltips: a total,
--- then each character with where they keep it.
+-- then each character with where they keep it. Skipped when Syndicator puts
+-- its own lines on item tooltips, so they don't show twice.
 function ns.AddAltLines(tooltip, item)
+  if ns.SyndicatorShowsItems() then
+    return
+  end
   local total, list = ns.AltCounts(item)
   if total == 0 then
     return

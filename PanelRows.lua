@@ -37,6 +37,16 @@ local function craftTooltip(row, step)
     GameTooltip:AddLine(string.format("Chance of a skill-up: %d%% at %d, falling to %d%% at %d. The craft count includes the ones that won't give a point.",
       math.floor(first * 100 + 0.5), step.from, math.floor(last * 100 + 0.5), step.to - 1), 0.8, 0.8, 0.8, true)
   end
+  if step.unsure then
+    GameTooltip:AddLine("This recipe can't take you all the way: it turns grey first, or you can't learn it yet at this skill or character level. The craft count is a guess.",
+      1, 0.38, 0.38, true)
+  end
+  local cooldown = Recipes.Cooldown(recipe)
+  if cooldown then
+    GameTooltip:AddLine(string.format("Cooldown: %s between crafts, so about %s of waiting. Nothing else gives a skill-up here.",
+      Recipes.FormatDuration(cooldown), Recipes.FormatDuration(cooldown * math.max(0, step.crafts - 1))),
+      1, 0.38, 0.38, true)
+  end
   GameTooltip:AddLine(" ")
   for _, reagent in ipairs(recipe.reagents) do
     local name, icon = ns.ItemLabel(reagent.item)
@@ -139,7 +149,8 @@ function draw.craft(row, entry)
   -- Share of crafts that give a point on this step (orange is always 100%).
   local rate = (entry.to - entry.from) / math.max(1, entry.crafts)
   local rateText = rate < 0.995 and string.format(" |cffa0a0a0%d%%|r", math.floor(rate * 100 + 0.5)) or ""
-  row.left:SetText(string.format("|cffffffff%dx|r ", entry.crafts) .. color:WrapTextInColorCode(Recipes.Name(recipe)) .. rateText)
+  row.left:SetText(string.format("|cffffffff%dx|r ", entry.crafts) .. color:WrapTextInColorCode(Recipes.Name(recipe)) .. rateText
+    .. (entry.unsure and " |cffff6060(?)|r" or ""))
   local net = entry.net >= 0 and ns.Money(entry.net) or ("|cff40c040+|r" .. ns.Money(-entry.net))
   row.right:SetText(string.format("|cffa0a0a0%d-%d|r  %s", entry.from, entry.to, net))
   row:SetScript("OnEnter", function(self) craftTooltip(self, entry) end)
@@ -156,6 +167,8 @@ function draw.learn(row, entry)
   row.left:SetText("|cff66bbffLearn:|r " .. Recipes.Name(recipe))
   if entry.how == "trainer" then
     row.right:SetText("|cffa0a0a0Trainer|r")
+  elseif entry.how == "unpriced" then
+    row.right:SetText("|cffa0a0a0No price|r")
   else
     local kind = entry.how == "vendor" and "Vendor" or "AH"
     row.right:SetText(string.format("|cffa0a0a0%s|r  %s", kind, ns.Money(entry.cost)))
@@ -170,7 +183,11 @@ function draw.learn(row, entry)
     else
       tooltip:SetItemByID(recipe.recipeItem)
       tooltip:AddLine(" ")
-      ns.TooltipPair(tooltip, entry.how == "vendor" and "Vendor price" or "Auction price", ns.Coins(entry.cost))
+      if entry.how == "unpriced" then
+        tooltip:AddLine("No vendor or auction price seen yet.", 0.7, 0.7, 0.7, true)
+      else
+        ns.TooltipPair(tooltip, entry.how == "vendor" and "Vendor price" or "Auction price", ns.Coins(entry.cost))
+      end
       ns.Sources.AddTooltip(tooltip, recipe.recipeItem)
     end
   end)
@@ -194,7 +211,11 @@ function draw.train(row, entry)
   else
     row.left:SetText(string.format("|cffffd100Train %s|r", entry.rank))
   end
-  row.right:SetText(string.format("|cffa0a0a0at %d|r", entry.at))
+  -- The character level the rank needs, in red while you're below it.
+  local level = ns.RankLevel(entry.rank)
+  local tooLow = level and (UnitLevel("player") or 0) < level
+  row.right:SetText(string.format("|cffa0a0a0at %d|r", entry.at)
+    .. (tooLow and string.format("  |cffff6060level %d|r", level) or ""))
   if spot then
     row:SetScript("OnClick", function()
       Sources.SetWaypoint(spot)
@@ -205,6 +226,11 @@ function draw.train(row, entry)
       Sources.AddRankTooltip(tooltip, skillLine, rankNumber, entry.rank, entry.at)
     else
       tooltip:SetText("Train " .. entry.rank)
+    end
+    if tooLow then
+      tooltip:AddLine(" ")
+      tooltip:AddLine(string.format("Needs character level %d (you're %d). Until then your skill stops at %d.",
+        level, UnitLevel("player") or 0, entry.at), 1, 0.38, 0.38, true)
     end
   end)
 end
@@ -221,7 +247,7 @@ function draw.stuck(row, entry)
     if mining then
       tooltip:AddLine("Smelting can't take you further at this skill. Mine ore nodes to keep leveling; smelting picks up again at higher skill.", 1, 1, 1, true)
     else
-      tooltip:AddLine("None of the recipes that still give skill-ups here have prices for all their materials. Scan the auction house with Auctionator, or turn off \"Only recipes I know\".", 1, 1, 1, true)
+      tooltip:AddLine("None of the recipes that still give skill-ups here have prices for all their materials, or your character level is too low to learn them. Scan the auction house with Auctionator, or turn off \"Only recipes I know\".", 1, 1, 1, true)
     end
   end)
 end
@@ -305,6 +331,44 @@ function draw.note(row, entry)
   end)
 end
 
+-- Shopping list: a material that's cheaper to make yourself than to buy.
+-- Its own materials are in the list below.
+function draw.make(row, entry)
+  local name, icon = ns.ItemLabel(entry.item)
+  row.icon:SetTexture(icon or ICON_UNKNOWN)
+  row.left:SetText(string.format("|cff66bbffMake:|r |cffffffff%dx|r %s", entry.count, name))
+  row.right:SetText(string.format("|cffa0a0a0%d craft%s|r", entry.crafts, entry.crafts == 1 and "" or "s"))
+  onHover(row, function(tooltip)
+    tooltip:SetText(string.format("Make %d %s", entry.count, name))
+    tooltip:AddLine("Cheaper to make yourself than to buy. Its materials are in the shopping list.", 1, 1, 1, true)
+    tooltip:AddLine(" ")
+    tooltip:AddLine(Recipes.Name(entry.recipe), 0.4, 0.73, 1)
+    for _, reagent in ipairs(entry.recipe.reagents) do
+      local reagentName, reagentIcon = ns.ItemLabel(reagent.item)
+      tooltip:AddLine(string.format("|T%s:0|t %s x%d", reagentIcon or ICON_UNKNOWN, reagentName,
+        reagent.count * entry.crafts), 1, 1, 1)
+    end
+    local made = Prices.Buy(entry.item)
+    local purchase, where = Prices.Purchase(entry.item)
+    tooltip:AddLine(" ")
+    if made then
+      ns.TooltipPair(tooltip, "Make it yourself (each)", ns.Coins(made))
+    end
+    if purchase then
+      tooltip:AddDoubleLine(where == "vendor" and "Vendor price" or "Auction price", ns.Coins(purchase),
+        0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+    end
+    if Recipes.IsKnown(entry.recipe) then
+      tooltip:AddLine("Click to show this recipe.", 0.4, 0.8, 1)
+    end
+  end)
+  row:SetScript("OnClick", function()
+    if C_TradeSkillUI.OpenRecipe then
+      pcall(C_TradeSkillUI.OpenRecipe, entry.recipe.spell)
+    end
+  end)
+end
+
 function draw.item(row, entry)
   local name, icon = ns.ItemLabel(entry.item)
   local have = ns.HaveCount(entry.item)
@@ -333,6 +397,7 @@ end
 local ROW_STYLES = {
   train = { indent = 0, band = { 1, 0.82, 0, 0.13 }, rule = { 1, 0.82, 0, 0.45 } },
   learn = { indent = 10, band = { 0.4, 0.73, 1, 0.07 } },
+  make = { indent = 0, band = { 0.4, 0.73, 1, 0.07 } },
   craft = { indent = 22 },
   zones = { indent = 10 },
   gather = { indent = 22 },

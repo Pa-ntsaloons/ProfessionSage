@@ -59,9 +59,13 @@ function ns.AddRecipeTooltip(tooltip, recipe, crafts)
   end
   if cost then
     ns.TooltipPair(tooltip, "Materials", ns.Money(cost * crafts))
-    local fromVendor = Prices.VendorReagents(recipe)
+    local fromVendor = Prices.ReagentsFrom(recipe, "vendor")
     if fromVendor then
       tooltip:AddLine("Vendor price for: " .. table.concat(fromVendor, ", "), 0.6, 0.6, 0.6, true)
+    end
+    local made = Prices.ReagentsFrom(recipe, "craft")
+    if made then
+      tooltip:AddLine("Cheaper to make yourself: " .. table.concat(made, ", "), 0.4, 0.73, 1, true)
     end
   end
   if value and cost then
@@ -371,6 +375,8 @@ local function selectedRecipe()
   return info and Recipes.Get(info.recipeID), info
 end
 
+ns.SelectedRecipe = selectedRecipe
+
 local function trackerTitle(recipe, crafts)
   return string.format("%s x%d", Recipes.Name(recipe), crafts)
 end
@@ -479,7 +485,7 @@ function plan:Update(fromUser)
   local title = trackerTitle(recipe, crafts)
   if fromUser and ns.db.planPopup then
     if short > 0 then
-      ns.Tracker:Track(title, Planner.Materials(recipe, crafts))
+      ns.Tracker:Track(title, (Planner.Materials(recipe, crafts)))
     elseif ns.Tracker:IsTracking() and ns.char.shopping.recipe == recipe.spell then
       ns.Tracker:Clear()
     end

@@ -19,7 +19,11 @@ Click the **book button** in the profession window's title bar, next to the clos
 - **What to craft and how many times**, including crafts that won't give a point. Each step shows its skill-up chance.
 - **When to learn new recipes**, and where: trainers by name and zone, vendors, drops, world drops and quest rewards.
 - **When to train** Journeyman, Expert and Artisan, and which trainers can teach you.
-- **Three route styles:** *Most profit*, *Fewest crafts* or *Balanced*. Hover the selector to compare all three.
+- **Four route styles:** *Most profit*, *Fewest crafts*, *Balanced* or *Least spent*. Hover the selector to compare them.
+- **Your route stays put** as you level, so what you bought for it is what it uses. Plan a new one whenever you like.
+- **Make your own guides:** save the route and change its steps, or start from scratch. **Share** a guide as one line of text, and **import** guides from friends.
+- **Make it or buy it:** materials you can craft for less, like bolts of cloth, are priced as their own materials. Cooldown recipes like transmutes are left out.
+- Knows the **character level** each rank and recipe needs.
 - Counts what you'll **make back by selling** what you craft, so you see the real cost (or profit) of leveling.
 - **Shopping list** of everything the route needs, minus what's already in your bags and bank. Send it to Auctionator in one click.
 
@@ -31,7 +35,7 @@ Choose how many of a recipe you want, even more than you have materials for. The
 
 Open Herbalism, Mining, Skinning or Fishing to see **where to go at your skill**, for your faction, and **what you'll find there**, with the most valuable first. With GatherMate2 installed, zones are sorted by the nodes you've actually found. Mining can switch to a smelting route.
 
-Pick a target skill and the gathering guide lays out each skill range on the way, with a **Train** step wherever you need the next rank. Herbs, ore veins and skinnable creatures show **the skill they need** right in their tooltip, next to yours.
+Pick a target skill and the gathering guide lays out each skill range on the way, with a **Train** step wherever you need the next rank. Herbs, ore veins and skinnable creatures can show **the skill they need** right in their tooltip, next to yours (turn it on with `/sage nodes`).
 
 ---
 
@@ -50,6 +54,9 @@ Without them, Profession Sage uses vendor prices and remembers trainers, vendors
 - `/sage`: open or close the guide (with a profession open)
 - `/sage profit`: show or hide profit next to recipes
 - `/sage cut <percent>`: the auction house cut used for profit (default 5)
+- `/sage options`: open the settings (also in Options > AddOns)
+- `/sage minimap`: show or hide the minimap button
+- `/sage nodes`: show or hide the gathering skill in tooltips
 - `/sage track` / `/sage clear`: show or stop the materials popup
 - `/sage errors`: list errors the addon caught
 

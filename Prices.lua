@@ -39,8 +39,8 @@ function Prices.Vendor(item)
   return (ns.db and ns.db.vendorPrices[item]) or ns.VENDOR_PRICES[item]
 end
 
--- Cheapest way to buy one: returns copper, "vendor" / "auction"; nil if unknown.
-function Prices.Buy(item)
+-- Cheapest place to buy one: returns copper, "vendor" / "auction"; nil if unknown.
+function Prices.Purchase(item)
   local vendor, auction = Prices.Vendor(item), Prices.Auction(item)
   if vendor and (not auction or vendor <= auction) then
     return vendor, "vendor"
@@ -50,23 +50,129 @@ function Prices.Buy(item)
   end
 end
 
--- Grey "(vendor)" after a price that comes from a merchant, else "".
+--------------------------------------------------------------------------------
+-- Making it yourself: a material you have a recipe for (Bolt of Woolen Cloth
+-- for a tailor) costs what its own materials do, when that's less than buying.
+--------------------------------------------------------------------------------
+
+local MAX_DEPTH = 4         -- bolts from cloth, bars from ore: chains are short
+local CACHE_SECONDS = 30    -- auction prices can change without telling us
+
+local cache, cachedAt = {}, 0
+local visiting = {}
+
+local function clearCache()
+  wipe(cache)
+end
+ns.Listen("PRICES_CHANGED", clearCache)
+ns.Listen("KNOWN_CHANGED", clearCache)
+
+-- Recipes with a cooldown (transmutes, Mooncloth) can't be made on demand.
+local function onCooldown(recipe)
+  return ns.Recipes.Cooldown(recipe) ~= nil
+end
+
+local cheapest
+
+-- What one item costs to make with a recipe, or nil if a material can't be priced.
+local function makeCost(recipe, depth)
+  local total = 0
+  for _, reagent in ipairs(recipe.reagents) do
+    local price = cheapest(reagent.item, depth + 1)
+    if not price then
+      return nil
+    end
+    total = total + price * reagent.count
+  end
+  return total / recipe.count
+end
+
+cheapest = function(item, depth)
+  local entry = cache[item]
+  if entry then
+    return entry.price, entry.source, entry.recipe
+  end
+  local price, source = Prices.Purchase(item)
+  local recipe
+  if depth < MAX_DEPTH and not visiting[item] then
+    visiting[item] = true
+    for _, maker in ipairs(ns.Recipes.MakersOf(item)) do
+      if ns.Recipes.IsKnown(maker) and not onCooldown(maker) then
+        local cost = makeCost(maker, depth)
+        if cost and (not price or cost < price) then
+          price, source, recipe = cost, "craft", maker
+        end
+      end
+    end
+    visiting[item] = nil
+  end
+  -- Only cache answers worked out from the top, where nothing was cut short.
+  if depth == 0 then
+    cache[item] = { price = price, source = source, recipe = recipe }
+  end
+  return price, source, recipe
+end
+
+-- Cheapest way to get one: buy it (vendor or auction) or make it yourself.
+-- Returns copper, "vendor" / "auction" / "craft", and the recipe when crafted;
+-- nil if unknown.
+function Prices.Buy(item)
+  if not item then
+    return nil
+  end
+  local now = GetTime()
+  if now - cachedAt > CACHE_SECONDS then
+    clearCache()
+    cachedAt = now
+  end
+  return cheapest(item, 0)
+end
+
+-- Grey "(vendor)" or blue "(craft)" after a price, else "".
 function Prices.BuyTag(source)
-  return source == "vendor" and " |cffa0a0a0(vendor)|r" or ""
+  if source == "vendor" then
+    return " |cffa0a0a0(vendor)|r"
+  elseif source == "craft" then
+    return " |cff66bbff(craft)|r"
+  end
+  return ""
+end
+
+-- Whether Auctionator already adds the auction price to item tooltips.
+local function auctionatorShowsPrice()
+  local config = Auctionator and Auctionator.Config
+  if not config or type(config.Get) ~= "function" or not config.Options then
+    return false
+  end
+  local ok, on = pcall(config.Get, config.Options.AUCTION_TOOLTIPS)
+  return ok and on ~= false
 end
 
 -- Adds the price for buying one, when known: the merchant price when a vendor
--- sells it for less than the AH (with the AH price under it for comparison).
+-- sells it for less than the AH, or what it costs to make, with the AH price
+-- under it for comparison. Lines Auctionator already shows on item tooltips
+-- (the auction price) are left out.
 function Prices.AddBuyLine(tooltip, item)
   local buy, source = Prices.Buy(item)
   if not buy then
     return
   end
+  local auctionShown = auctionatorShowsPrice()
+  if source == "auction" and auctionShown then
+    return
+  end
   tooltip:AddLine(" ")
-  if source == "vendor" then
+  if source == "craft" then
+    ns.TooltipPair(tooltip, "Make it yourself", ns.Coins(buy))
+    local purchase, where = Prices.Purchase(item)
+    if purchase and not (where == "auction" and auctionShown) then
+      tooltip:AddDoubleLine(where == "vendor" and "Vendor price" or "Auction price", ns.Coins(purchase),
+        0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+    end
+  elseif source == "vendor" then
     ns.TooltipPair(tooltip, "Buy from a vendor", ns.Coins(buy))
     local auction = Prices.Auction(item)
-    if auction then
+    if auction and not auctionShown then
       tooltip:AddDoubleLine("Auction price", ns.Coins(auction), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
     end
   else
@@ -74,12 +180,12 @@ function Prices.AddBuyLine(tooltip, item)
   end
 end
 
--- Names of a recipe's reagents priced at a merchant, or nil.
-function Prices.VendorReagents(recipe)
+-- Names of a recipe's reagents priced one way ("vendor" or "craft"), or nil.
+function Prices.ReagentsFrom(recipe, wanted)
   local names
   for _, reagent in ipairs(recipe.reagents) do
     local _, source = Prices.Buy(reagent.item)
-    if source == "vendor" then
+    if source == wanted then
       names = names or {}
       table.insert(names, ns.ItemName(reagent.item) or ("item " .. reagent.item))
     end

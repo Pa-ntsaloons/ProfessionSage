@@ -17,7 +17,7 @@ local ICON_TAB = "Interface\\Icons\\INV_Misc_Book_09"
 local MINING = 186
 
 local frame, scrollBox, routeButton, shoppingButton
-local header, skillText, targetSlider, onlyKnownCheck, useBagsCheck
+local header, skillText, targetSlider, onlyKnownCheck, useBagsCheck, replanButton, guidesButton
 local totalText, totalSub, sourceText, trackButton, auctionatorButton
 local targetLabel, targetBox, modeButton, routeModeControl
 local panelBg, listInset
@@ -38,15 +38,20 @@ end
 
 -- The route the guide would show for this profession, with its target, or nil
 -- when there's nothing to plan. info is C_TradeSkillUI.GetBaseProfessionInfo().
-function Panel.RouteFor(skillLine, info)
+-- A guide you follow replaces the planned route, unless ownRoute is set.
+function Panel.RouteFor(skillLine, info, ownRoute)
   local skill = info.skillLevel or 0
   local maxRank = info.maxSkillLevel or skill
   -- Herbalism, Fishing and Skinning recipes don't level them: no route.
   if skill >= ns.MAX_SKILL or not ns.RECIPES[skillLine] or (ns.GATHERING[skillLine] and skillLine ~= MINING) then
     return nil
   end
+  local guide = not ownRoute and ns.Guides.Active(skillLine)
+  if guide then
+    return ns.Guides.Follow(guide, skill, maxRank)
+  end
   local target = chosenTarget(skillLine, skill, maxRank)
-  return Planner.Plan({
+  return Planner.Route({
     skillLine = skillLine,
     from = skill,
     to = target,
@@ -86,8 +91,9 @@ local function setTotals(main, sub)
 end
 
 local function setCraftingControlsShown(shown)
-  for _, control in ipairs({ targetLabel, targetSlider, targetBox, onlyKnownCheck, useBagsCheck,
-                             routeButton, shoppingButton, trackButton, auctionatorButton, routeModeControl }) do
+  for _, control in ipairs({ targetLabel, targetSlider, targetBox, onlyKnownCheck, useBagsCheck, replanButton,
+                             routeButton, shoppingButton, trackButton, auctionatorButton, routeModeControl,
+                             guidesButton }) do
     control:SetShown(shown)
   end
 end
@@ -165,14 +171,15 @@ function Panel:ShowGatheringGuide(skillLine, skill, maxRank, target)
   sourceText:SetText("Zones shown for your faction. Hover a zone line for the full list.")
 end
 
--- Plans all route styles so they can be compared; returns the chosen one and
--- all of them by key.
+-- Plans all route styles so they can be compared; returns the chosen one (the
+-- route you're following, kept from earlier when it still fits) and all of
+-- them by key.
 local function planRoutes(skillLine, skill, maxRank, target)
   local chosen = ns.db.routeMode or "cheap"
   local result
   local compare = {}
   for _, option in ipairs(Planner.MODES) do
-    local plan = Planner.Plan({
+    local plan = (option.key == chosen and Planner.Route or Planner.Plan)({
       skillLine = skillLine,
       from = skill,
       to = target,
@@ -257,15 +264,33 @@ function Panel:RefreshNow()
     return
   end
 
-  local target = syncTarget(skillLine, skill, maxRank, false)
-  local result, compare = planRoutes(skillLine, skill, maxRank, target)
+  -- Following a guide: its steps replace the planned route, so the target and
+  -- route style don't apply.
+  local guide = ns.Guides.Active(skillLine)
+  local target, result, compare
+  if guide then
+    for _, control in ipairs({ targetSlider, targetBox, routeModeControl, replanButton, onlyKnownCheck }) do
+      control:Hide()
+    end
+    result, target = ns.Guides.Follow(guide, skill, maxRank)
+    targetLabel:SetText("Guide: |cffffffff" .. guide.name .. "|r")
+  else
+    targetLabel:SetText("Target skill")
+    target = syncTarget(skillLine, skill, maxRank, false)
+    result, compare = planRoutes(skillLine, skill, maxRank, target)
+  end
   current = { skillLine = skillLine, skill = skill, maxRank = maxRank, target = target, result = result, name = name,
-              compare = compare }
+              compare = compare, guide = guide }
 
   local entries = {}
   if mode == "route" then
     entries = result.steps
   else
+    -- What to make yourself first (cheaper than buying it), then what to get.
+    for _, make in ipairs(result.makes or {}) do
+      table.insert(entries, { kind = "make", item = make.item, recipe = make.recipe, count = make.count,
+                              crafts = make.crafts })
+    end
     for _, entry in ipairs(result.shopping) do
       table.insert(entries, { kind = "item", item = entry.item, count = entry.count })
     end
@@ -288,6 +313,7 @@ end
 local queueRefresh = ns.Debounce(function() Panel:Refresh() end, 0.15)
 ns.Listen("PRICES_CHANGED", queueRefresh)
 ns.Listen("KNOWN_CHANGED", queueRefresh)
+ns.Listen("GUIDES_CHANGED", queueRefresh)
 ns.Listen("SKILL_CHANGED", queueRefresh)
 ns.Listen("ITEM_INFO", queueRefresh)
 ns.On("BAG_UPDATE_DELAYED", queueRefresh)
@@ -408,13 +434,145 @@ local function setClassicLook(on)
   end
 end
 
+local detachButton, placeDetachButton
+
+-- Beside the profession window, or where you dragged it once it's detached
+-- (ns.db.panelDetached, saved at ns.db.panelPos).
 local function placePanel()
+  -- Leave it alone mid-drag: the profession window updating (new page, tabs)
+  -- would snap it back to where the drag started.
+  if frame.dragging then
+    return
+  end
   frame:ClearAllPoints()
   local host, classic = ns.ProfessionHost()
   setClassicLook(classic)
+  local pos = ns.db.panelDetached and ns.db.panelPos
+  -- Detached, it's a window of its own like your bags: on the profession
+  -- window's layer, and whichever you click comes to the front. (Attached, it
+  -- belongs to the profession window and moves with it.)
+  local parent = pos and UIParent or ProfessionsFrame
+  if frame:GetParent() ~= parent then
+    frame:SetParent(parent)
+    -- Same size on screen either way.
+    frame:SetScale(pos and ProfessionsFrame:GetEffectiveScale() / UIParent:GetEffectiveScale() or 1)
+  end
+  local strata = ProfessionsFrame:GetFrameStrata() or "MEDIUM"
+  if frame:GetFrameStrata() ~= strata then
+    frame:SetFrameStrata(strata)
+  end
+  frame:SetToplevel(pos and true or false)
+  if detachButton then
+    placeDetachButton()
+  end
+  if pos then
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos.x, pos.y)
+    frame:SetHeight(host:GetHeight())
+    return
+  end
   local gap = sideTabsGap(host, classic)
   frame:SetPoint("TOPLEFT", host, "TOPRIGHT", gap, 0)
   frame:SetPoint("BOTTOMLEFT", host, "BOTTOMRIGHT", gap, 0)
+end
+
+local function updateDetachButton()
+  if not detachButton then
+    return
+  end
+  -- A closed padlock while attached; an open one while you can drag it.
+  local texture = "Interface\\Buttons\\LockButton-" .. (ns.db.panelDetached and "Unlocked" or "Locked") .. "-Up"
+  detachButton.icon:SetTexture(texture)
+  detachButton.highlight:SetTexture(texture)
+end
+
+-- In the title bar, left of the close button and drawn above it, so the
+-- title bar art (Blizzard's or ClassicUI Forever's) can't cover it.
+placeDetachButton = function()
+  -- In the title bar and drawn above it (Blizzard's or ClassicUI Forever's
+  -- title art would cover them otherwise): the padlock at the left end, just
+  -- past the portrait, and Guides at the right, next to the close button.
+  local close = frame.CloseButton
+  local level = (close and close:GetFrameLevel() or frame:GetFrameLevel()) + 5
+  local parent = close and close:GetParent() or frame
+  local strata = close and close:GetFrameStrata() or frame:GetFrameStrata()
+  -- Height of the title bar's middle: the close button's, else Blizzard's usual.
+  local titleY = -11
+  local _, closeY = close and close:GetCenter()
+  local top = frame:GetTop()
+  if closeY and top then
+    titleY = closeY - top
+  end
+  for _, button in ipairs({ detachButton, guidesButton }) do
+    button:SetParent(parent)
+    button:SetFrameStrata(strata)
+    button:SetFrameLevel(level)
+    button:ClearAllPoints()
+  end
+  detachButton:SetPoint("LEFT", frame, "TOPLEFT", 60, titleY)
+  if not guidesButton then
+    return
+  elseif close then
+    guidesButton:SetPoint("RIGHT", close, "LEFT", -2, 0)
+  else
+    guidesButton:SetPoint("RIGHT", frame, "TOPRIGHT", -30, titleY)
+  end
+end
+
+-- Detached: drag the guide anywhere. Attached: it sits beside the window.
+local function setDetached(detached)
+  ns.db.panelDetached = detached and true or false
+  if detached and not ns.db.panelPos then
+    ns.db.panelPos = { x = frame:GetLeft() or 0, y = frame:GetTop() or 0 }
+  end
+  updateDetachButton()
+  placePanel()
+end
+
+local function createDetachControls()
+  frame:SetMovable(true)
+  frame:SetClampedToScreen(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", function(self)
+    if ns.db.panelDetached then
+      self.dragging = true
+      self:StartMoving()
+    end
+  end)
+  frame:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    self.dragging = false
+    if ns.db.panelDetached then
+      ns.db.panelPos = { x = self:GetLeft() or 0, y = self:GetTop() or 0 }
+      placePanel()
+    end
+  end)
+
+  detachButton = CreateFrame("Button", nil, frame)
+  detachButton:SetSize(26, 26)
+  detachButton.icon = detachButton:CreateTexture(nil, "ARTWORK")
+  detachButton.icon:SetAllPoints()
+  detachButton.highlight = detachButton:CreateTexture(nil, "HIGHLIGHT")
+  detachButton.highlight:SetAllPoints()
+  detachButton.highlight:SetBlendMode("ADD")
+  detachButton.highlight:SetAlpha(0.5)
+  placeDetachButton()
+  detachButton:SetScript("OnClick", function()
+    setDetached(not ns.db.panelDetached)
+    GameTooltip:Hide()
+  end)
+  detachButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    if ns.db.panelDetached then
+      GameTooltip:SetText("Attach to the profession window")
+      GameTooltip:AddLine("Puts the guide back beside the profession window.", 1, 1, 1, true)
+    else
+      GameTooltip:SetText("Detach from the profession window")
+      GameTooltip:AddLine("Lets you drag the guide anywhere on screen by its title bar or background. It still opens and closes with the profession window.", 1, 1, 1, true)
+    end
+    GameTooltip:Show()
+  end)
+  detachButton:SetScript("OnLeave", GameTooltip_Hide)
+  updateDetachButton()
 end
 
 -- Target skill: a slider and a box you can type a number in.
@@ -467,7 +625,7 @@ local function createTargetControls()
   end, targetSlider)
 end
 
--- Route style: Most profit / Fewest crafts / Balanced. A dropdown when the
+-- Route style: Most profit / Fewest crafts / Balanced / Least spent. A dropdown when the
 -- client has one, otherwise a button that cycles through them.
 local function createRouteModeControl()
   local function modeLabel(key)
@@ -522,13 +680,16 @@ local function createRouteModeControl()
     for _, option in ipairs(Planner.MODES) do
       GameTooltip:AddLine("|cffffd100" .. option.label .. ":|r " .. option.tip, 1, 1, 1, true)
     end
-    -- The three routes to your target side by side.
+    -- Each route to your target side by side.
     if current and current.compare then
       ns.TooltipHeading(GameTooltip, string.format("To %d:", current.target))
       for _, option in ipairs(Planner.MODES) do
         local plan = current.compare[option.key]
         if plan then
           local money = plan.total >= 0 and ("cost " .. ns.Money(plan.total)) or ("|cff40c040profit|r " .. ns.Money(-plan.total))
+          if option.key == "spend" then
+            money = "spends " .. ns.Money(plan.materials + plan.learning)
+          end
           GameTooltip:AddDoubleLine(option.label, string.format("%s, ~%d crafts", money, plan.crafts), 1, 1, 1, 1, 1, 1)
         end
       end
@@ -633,6 +794,7 @@ local function createPanel()
   if frame.CloseButton then
     frame.CloseButton:SetScript("OnClick", function() Panel:SetShown(false) end)
   end
+  createDetachControls()
 
   -- Background like Blizzard's panels.
   panelBg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
@@ -654,8 +816,24 @@ local function createPanel()
       Panel:Refresh()
     end
   end)
-  modeButton:SetPoint("TOPRIGHT", -14, -34)
   modeButton:Hide()
+
+  -- Leveling guides you make, import or share (GuidesUI.lua).
+  guidesButton = createButton(frame, "Guides", 70, function()
+    if ns.GuidesUI then
+      ns.GuidesUI.Toggle()
+    end
+  end)
+  guidesButton:SetSize(64, 20)
+  placeDetachButton()
+  modeButton:SetPoint("TOPRIGHT", -14, -32)
+  guidesButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Leveling guides")
+    GameTooltip:AddLine("Follow a guide of your own instead of the planned route: save the route as a guide and change its steps, or import one someone shared.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  guidesButton:SetScript("OnLeave", GameTooltip_Hide)
 
   onlyKnownCheck = createCheck(frame, "Only recipes I know",
     "Plan with recipes you already know. Off: also suggests recipes from trainers and recipes you can buy on the auction house.",
@@ -667,17 +845,45 @@ local function createPanel()
     function() return ns.db.useBags end, function(v) ns.db.useBags = v end)
   useBagsCheck:SetPoint("TOPLEFT", 186, -96)
 
-  routeButton = createButton(frame, "Route", 90, function() mode = "route"; Panel:Refresh() end)
+  routeButton = createButton(frame, "Route", 76, function() mode = "route"; Panel:Refresh() end)
   routeButton:SetPoint("TOPLEFT", 14, -126)
-  shoppingButton = createButton(frame, "Shopping list", 104, function() mode = "shopping"; Panel:Refresh() end)
+  shoppingButton = createButton(frame, "Shopping list", 96, function() mode = "shopping"; Panel:Refresh() end)
   shoppingButton:SetPoint("LEFT", routeButton, "RIGHT", 4, 0)
 
   createRouteModeControl()
+
+  -- The route is kept as you level; this plans a fresh one.
+  replanButton = CreateFrame("Button", nil, frame)
+  replanButton:SetSize(22, 22)
+  replanButton:SetPoint("RIGHT", routeModeControl, "LEFT", -4, 0)
+  replanButton:SetNormalTexture("Interface\\Buttons\\UI-RefreshButton")
+  replanButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+  replanButton:SetScript("OnClick", function()
+    if current and current.skillLine then
+      Planner.Forget(current.skillLine)
+      Panel:Refresh()
+    end
+  end)
+  replanButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Plan a new route")
+    GameTooltip:AddLine("Your route stays the same as you level, so the materials you bought for it are what it uses. Click to plan a new one with today's prices and what's in your bags.", 1, 1, 1, true)
+    GameTooltip:AddLine("Changing the target, route style or \"Only recipes I know\" also plans a new one.", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+  end)
+  replanButton:SetScript("OnLeave", GameTooltip_Hide)
   createList()
   createFooter()
 
   frame:SetScript("OnShow", function()
     placePanel()
+    if detachButton then
+      placeDetachButton()
+      updateDetachButton()
+    end
+    if ns.db.panelDetached then
+      frame:Raise()
+    end
     ns.Fire("GUIDE_SHOWN", true)
     Panel:Refresh()
   end)
@@ -690,12 +896,19 @@ end
 -- Showing and hiding
 --------------------------------------------------------------------------------
 
+-- Whether the profession window is really on screen. (Its pages say they're
+-- shown even while it's closed; the guide, once detached, isn't hidden with
+-- it, so it has to check.)
+local function professionsOnScreen()
+  return ProfessionsFrame ~= nil and ProfessionsFrame:IsVisible()
+end
+
 function Panel:SetShown(shown)
   if not frame then
     return
   end
   ns.db.panelShown = shown and true or false
-  frame:SetShown(shown)
+  frame:SetShown(shown and professionsOnScreen())
 end
 
 function Panel:Toggle()
@@ -709,7 +922,7 @@ end
 -- Shows or hides the guide with the window it sits beside, keeping the
 -- saved choice (ClassicUI.lua).
 function Panel:Show()
-  if frame and ns.db.panelShown then
+  if frame and ns.db.panelShown and professionsOnScreen() then
     frame:Show()
   end
 end
@@ -734,7 +947,7 @@ ns.OnProfessionsLoaded(function()
   -- With ClassicUI Forever, Blizzard's page stays "shown" off screen while
   -- ClassicUI's own window is up, or covered: follow ClassicUI's window instead.
   local function wanted()
-    if not (ns.db.panelShown and page:IsShown()) then
+    if not (ns.db.panelShown and page:IsVisible()) then
       return false
     end
     if ns.ClassicUI and ns.ClassicUI.Active() then
@@ -747,6 +960,10 @@ ns.OnProfessionsLoaded(function()
     if wanted() then frame:Show() end
   end)
   page:HookScript("OnHide", function()
+    frame:Hide()
+  end)
+  -- Detached, it isn't part of the profession window: close it along with it.
+  ProfessionsFrame:HookScript("OnHide", function()
     frame:Hide()
   end)
   if wanted() then

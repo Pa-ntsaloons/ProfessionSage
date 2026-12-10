@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.5.0 — 2026-12-09
+
+### Your own leveling guides
+- New **Guides** button in the guide's title bar. Save the planned route as a guide, or start an empty one, and change it: rename it, add the recipe selected in the profession window, set the skill each step crafts up to, reorder and remove steps. Steps a recipe can't cover show in red.
+- Follow a guide instead of the planned route. The guide panel shows its steps from your skill, with crafts, costs, the shopping list, and the learn and train steps worked out for you.
+- Share a guide as one line of text, and import guides others share.
+
+### Routes
+- Your route stays the same as you level. Making Bolts of Silk Cloth or using up materials no longer changes it halfway; it's planned again only when you change the target, route style or "Only recipes I know", or click the new arrow button beside the route style.
+- New route style, **Least spent**: spends the least on materials and recipes, ignoring what you could sell the results for.
+- Recipes from a trainer no longer count as an extra trip, so learning them doesn't change the route.
+- Recipes with a cooldown (transmutes, Mooncloth, Basic Campfire) are only used when nothing else gives a skill-up. No more routes asking for 16 hours of transmutes.
+- Character level counts: recipes your character is too low to learn aren't planned, and rank steps show the level they need (Journeyman 10, Expert 20, Artisan 35, corrected by what trainers show).
+
+### Make it or buy it
+- Materials you can make yourself for less than buying them (Bolt of Woolen Cloth for a tailor, bars from ore) are priced at what their own materials cost. The shopping list shows a "Make" line for them and lists their materials instead, after using what you have.
+- Tooltips mark these materials "(craft)" and recipe tooltips list which ones are cheaper to make.
+
+### Recipe data
+- Rebuilt from WoW Forever build 1.60.1.71346: one new Leatherworking recipe and new materials for four Engineering and Cooking recipes.
+- Materials, amounts made and skill-up colors are now read from the game when you open a profession, so server-side changes are picked up.
+
+### Settings and window
+- A settings page under Options > AddOns > Profession Sage (`/sage options`).
+- A minimap button: left-click opens the guide, right-click opens the settings. Turn it off in the settings or with `/sage minimap`.
+- The padlock in the guide's title bar unlocks it from the profession window so you can drag it anywhere. Unlocked, it comes to the front when clicked, like your bags.
+- Gathering skill tooltips on herbs, ore and creatures are now off by default (turn them on in the settings or with `/sage nodes`).
+
+### Fixes
+- With Syndicator or Auctionator, item tooltips no longer show your characters' counts or the auction price twice.
+
 ## 2.4.0 — 2026-11-21
 
 ### ClassicUI Forever

@@ -3,7 +3,10 @@ local _, ns = ...
 local function printHelp()
   ns.Print("commands:")
   print("  /sage - open the leveling guide (with a profession open)")
+  print("  /sage options - open the settings")
+  print("  /sage minimap - show or hide the minimap button")
   print("  /sage profit - show or hide profit next to recipes")
+  print("  /sage nodes - show or hide the skill herbs, ore and skinnable creatures need in their tooltips")
   print("  /sage cut <percent> - auction house cut used for profit (now " .. ns.db.ahCut .. "%)")
   print("  /sage track - show the materials popup again")
   print("  /sage clear - stop tracking materials")
@@ -17,6 +20,21 @@ function commands.profit()
   if ns.RefreshRows then
     ns.RefreshRows()
   end
+end
+
+function commands.options()
+  ns.Options.Open()
+end
+
+function commands.minimap()
+  ns.db.minimapButton = not ns.db.minimapButton
+  ns.Options.UpdateMinimapButton()
+  ns.Print("Minimap button " .. (ns.db.minimapButton and "shown." or "hidden."))
+end
+
+function commands.nodes()
+  ns.db.nodeTooltips = not ns.db.nodeTooltips
+  ns.Print("Gathering skill in herb, ore and creature tooltips " .. (ns.db.nodeTooltips and "shown." or "hidden."))
 end
 
 function commands.cut(value)

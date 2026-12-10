@@ -129,6 +129,17 @@ local function openFromOverview()
   ns.Print(string.format("Open %s from the professions window to see the guide.", profession.name or "a profession"))
 end
 
+-- From anywhere (the minimap button): on a profession, show or hide the
+-- guide; otherwise open your last profession with it.
+function ns.OpenGuide()
+  local page = ProfessionsFrame and ProfessionsFrame:IsShown() and ProfessionsFrame.CraftingPage
+  if page and page:IsShown() then
+    Panel:Toggle()
+  else
+    openFromOverview()
+  end
+end
+
 local function createButton()
   button = CreateFrame("Button", nil, ProfessionsFrame)
   button:SetSize(BUTTON_SIZE, BUTTON_SIZE)

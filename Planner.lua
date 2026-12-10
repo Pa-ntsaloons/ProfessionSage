@@ -17,8 +17,9 @@ table.insert(RANK_CAPS, ns.MAX_SKILL)
 -- Route styles: "cheap" (lowest net cost), "fast" (fewest crafts), "balanced".
 Planner.MODES = {
   { key = "cheap", label = "Most profit", tip = "Spends the least (or earns the most) once you sell what you make, even if it takes more crafts." },
-  { key = "fast", label = "Fewest crafts", tip = "The fewest crafts: orange recipes and recipes you already know, so less crafting and fewer trips to learn new ones." },
+  { key = "fast", label = "Fewest crafts", tip = "The fewest crafts: orange recipes, and recipes you know or can learn from a trainer, so less crafting and fewer trips to buy recipes." },
   { key = "balanced", label = "Balanced", tip = "Saves crafts where it costs little gold: each craft counts as worth a typical craft's cost on this route." },
+  { key = "spend", label = "Least spent", tip = "Spends the least on materials and recipes. What you could sell the results for doesn't count, so pick this if you won't sell what you make." },
 }
 local LEARN_TRIP_CRAFTS = 8            -- a trip to a trainer or vendor, in crafts' worth of time
 local BALANCED_MIN_CRAFT_VALUE = 300   -- copper; a craft's time is worth at least this
@@ -30,6 +31,12 @@ local function nextCap(skill)
     end
   end
   return RANK_CAPS[#RANK_CAPS]
+end
+Planner.NextCap = nextCap
+
+-- The rank that lifts a skill cap (75 -> "Journeyman").
+function Planner.RankName(cap)
+  return RANK_NAMES[cap] or "the next rank"
 end
 
 -- What it costs to start using a recipe: 0 if known or from a trainer (trainer
@@ -52,6 +59,7 @@ local function acquireCost(recipe)
   end
   return nil, "unpriced"
 end
+Planner.AcquireCost = acquireCost
 
 --[[
 Plans the cheapest expected route from one skill level to another.
@@ -88,7 +96,8 @@ function Planner.Plan(options)
           -- Net cost: materials minus what selling the result brings back.
           local resale = Prices.Resale(recipe)
           table.insert(candidates, { recipe = recipe, craft = craftCost, resale = resale,
-                                     net = craftCost - resale, acquire = acquire, how = how })
+                                     net = craftCost - resale, acquire = acquire, how = how,
+                                     cooldown = Recipes.Cooldown(recipe) })
         end
       end
     end
@@ -117,7 +126,6 @@ function Planner.Plan(options)
   end
 
   local steps, acquired = {}, {}
-  local total, materials, resale, learning, craftCount = 0, 0, 0, 0, 0
   local current
   local mode = options.mode or "cheap"
 
@@ -146,23 +154,30 @@ function Planner.Plan(options)
       current = nil
     end
 
+    -- Recipes with a cooldown (Transmute: Iron to Gold, an hour each) are only
+    -- used when nothing else gives a skill-up here: 16 of them is 16 hours.
     local best, bestScore
-    for _, candidate in ipairs(candidates) do
+    local function consider(candidate, allowCooldown)
       local recipe = candidate.recipe
       local chance = Recipes.Chance(recipe, skill)
-      if chance > 0 then
+      if chance > 0 and (allowCooldown or not candidate.cooldown) then
         local gain = Recipes.Gain(recipe, skill)
         local usefulPoints = math.max(1, math.min(recipe.grey, target) - skill)
         local needsLearning = not acquired[recipe] and candidate.how ~= "known"
 
         -- Money per skill-up, with a recipe's price spread over its points.
-        local money = (craftCostNow(recipe) - candidate.resale) / chance / gain
+        -- "Least spent" leaves out what selling the result brings back.
+        local back = mode == "spend" and 0 or candidate.resale
+        local money = (craftCostNow(recipe) - back) / chance / gain
         if needsLearning and candidate.acquire > 0 then
           money = money + candidate.acquire / usefulPoints
         end
-        -- Crafts per skill-up, with a trip to learn a recipe counted as time.
+        -- Crafts per skill-up, with a trip to buy a recipe counted as time.
+        -- Trainer recipes don't count a trip: you're at the trainer for each
+        -- rank anyway, and scoring them like known ones keeps the route the
+        -- same after you've learned them.
         local crafts = 1 / (chance * gain)
-        if needsLearning then
+        if needsLearning and candidate.how ~= "trainer" then
           crafts = crafts + LEARN_TRIP_CRAFTS / usefulPoints
         end
 
@@ -179,6 +194,14 @@ function Planner.Plan(options)
         end
       end
     end
+    for _, candidate in ipairs(candidates) do
+      consider(candidate, false)
+    end
+    if not best then
+      for _, candidate in ipairs(candidates) do
+        consider(candidate, true)
+      end
+    end
 
     if not best then
       table.insert(steps, { kind = "stuck", at = skill, skillLine = skillLine })
@@ -190,8 +213,6 @@ function Planner.Plan(options)
       acquired[recipe] = true
       if best.how ~= "known" then
         table.insert(steps, { kind = "learn", recipe = recipe, cost = best.acquire, how = best.how })
-        total = total + best.acquire
-        learning = learning + best.acquire
       end
     end
 
@@ -201,9 +222,7 @@ function Planner.Plan(options)
     -- orange always gives a point, yellow and green less and less often.
     local difficulty = Recipes.Difficulty(recipe, skill)
     if not (current and current.recipe == recipe and current.difficulty == difficulty) then
-      current = { kind = "craft", recipe = recipe, from = skill, to = skill, crafts = 0, each = best.craft,
-                  resaleEach = best.resale,
-                  difficulty = difficulty }
+      current = { kind = "craft", recipe = recipe, from = skill, to = skill, crafts = 0, difficulty = difficulty }
       table.insert(steps, current)
     end
     current.crafts = current.crafts + 1 / chance
@@ -214,12 +233,23 @@ function Planner.Plan(options)
     current.to = skill
   end
 
-  -- Whole crafts, costs and the shopping list.
+  return Planner.Finish(steps, skill)
+end
+
+-- Whole crafts, costs and the shopping list for a list of steps (crafts may be
+-- fractional, as expected counts). reached = the skill the steps get to.
+function Planner.Finish(steps, reached)
+  local total, materials, resale, learning, craftCount = 0, 0, 0, 0, 0
   local needed = {}
   local order = {}
   for _, step in ipairs(steps) do
-    if step.kind == "craft" then
+    if step.kind == "learn" then
+      total = total + step.cost
+      learning = learning + step.cost
+    elseif step.kind == "craft" then
       step.crafts = math.max(1, math.ceil(step.crafts - 0.05))
+      step.each = Prices.CraftCost(step.recipe) or 0
+      step.resaleEach = Prices.Resale(step.recipe)
       step.cost = step.crafts * step.each
       step.resale = step.crafts * step.resaleEach
       step.net = step.cost - step.resale
@@ -236,21 +266,202 @@ function Planner.Plan(options)
       end
     end
   end
-  local shopping = {}
-  for _, item in ipairs(order) do
-    table.insert(shopping, { item = item, count = needed[item] })
-  end
+  local shopping, makes = Planner.Expand(needed, order)
 
   -- total = recipes + materials - money back from selling what you make.
-  return { steps = steps, shopping = shopping, total = total, materials = materials, resale = resale,
-           learning = learning, crafts = craftCount, reached = skill }
+  return { steps = steps, shopping = shopping, makes = makes, total = total, materials = materials,
+           resale = resale, learning = learning, crafts = craftCount, reached = reached }
 end
 
--- Materials for crafting a recipe some number of times: list of { item, count }.
-function Planner.Materials(recipe, crafts)
-  local list = {}
-  for _, reagent in ipairs(recipe.reagents) do
-    table.insert(list, { item = reagent.item, count = reagent.count * crafts })
+--------------------------------------------------------------------------------
+-- Keeping a route: once planned, a route is followed as you level instead of
+-- being planned again each time your skill, bags, known recipes or prices
+-- change, so what you bought for it stays what it uses. It's planned again
+-- when the target, route style or "only recipes I know" changes, when it can't
+-- be followed any more, or when you ask.
+--------------------------------------------------------------------------------
+
+local SAVED_VERSION = 2  -- 2: recipes with a cooldown are avoided
+
+-- Expected crafts of a recipe to go from one skill to another, or nil when it
+-- stops giving skill-ups before then.
+local function expectedCrafts(recipe, from, to)
+  local skill, crafts = from, 0
+  while skill < to do
+    local chance = Recipes.Chance(recipe, skill)
+    if chance <= 0 then
+      return nil
+    end
+    crafts = crafts + 1 / chance
+    skill = math.min(to, skill + Recipes.Gain(recipe, skill))
   end
-  return list
+  return crafts
+end
+Planner.ExpectedCrafts = expectedCrafts
+
+local function save(options, steps)
+  local list = {}
+  for _, step in ipairs(steps) do
+    if step.kind == "craft" then
+      table.insert(list, { kind = "craft", spell = step.recipe.spell, from = step.from, to = step.to,
+                           difficulty = step.difficulty })
+    elseif step.kind == "learn" then
+      table.insert(list, { kind = "learn", spell = step.recipe.spell, cost = step.cost, how = step.how })
+    elseif step.kind == "train" or step.kind == "stuck" then
+      table.insert(list, { kind = step.kind, at = step.at, rank = step.rank })
+    end
+  end
+  ns.char.routes[options.skillLine] = { version = SAVED_VERSION, target = options.to, mode = options.mode,
+                                        onlyKnown = options.onlyKnown and true or false, from = options.from,
+                                        steps = list }
+end
+
+-- The rest of a saved route from this skill, or nil when it can't be followed.
+local function resume(saved, options)
+  local skill, skillLine = options.from, options.skillLine
+  if skill < saved.from then
+    return nil
+  end
+  -- Recipes still to be crafted, so learning one you no longer need is dropped.
+  local stillUsed = {}
+  for _, step in ipairs(saved.steps) do
+    if step.kind == "craft" and step.to > skill then
+      stillUsed[step.spell] = true
+    end
+  end
+  local steps, reached = {}, skill
+  for _, step in ipairs(saved.steps) do
+    if step.kind == "craft" then
+      if step.to > skill then
+        local recipe = Recipes.Get(step.spell)
+        local from = math.max(step.from, skill)
+        local crafts = recipe and expectedCrafts(recipe, from, step.to)
+        if not crafts then
+          return nil
+        end
+        table.insert(steps, { kind = "craft", recipe = recipe, from = from, to = step.to, crafts = crafts,
+                              difficulty = step.difficulty })
+        reached = math.max(reached, step.to)
+      end
+    elseif step.kind == "learn" then
+      local recipe = Recipes.Get(step.spell)
+      if not recipe then
+        return nil
+      end
+      if stillUsed[step.spell] and not Recipes.IsKnown(recipe) then
+        table.insert(steps, { kind = "learn", recipe = recipe, cost = step.cost, how = step.how })
+      end
+    elseif step.kind == "train" then
+      -- Done once you're trained past it.
+      if (options.maxRank or skill) <= step.at then
+        table.insert(steps, { kind = "train", at = step.at, rank = step.rank, skillLine = skillLine })
+      end
+    elseif step.kind == "stuck" then
+      table.insert(steps, { kind = "stuck", at = step.at, skillLine = skillLine })
+    end
+  end
+  return Planner.Finish(steps, reached)
+end
+
+-- The route to follow: the saved one carried on from your skill when it still
+-- fits these options, otherwise a new plan (which is saved).
+function Planner.Route(options)
+  local saved = ns.char and ns.char.routes and ns.char.routes[options.skillLine]
+  if saved and saved.version == SAVED_VERSION and saved.target == options.to and saved.mode == options.mode
+      and saved.onlyKnown == (options.onlyKnown and true or false) then
+    local ok, result = pcall(resume, saved, options)
+    if ok and result then
+      return result
+    end
+  end
+  local result = Planner.Plan(options)
+  if ns.char and ns.char.routes then
+    save(options, result.steps)
+  end
+  return result
+end
+
+-- Forget the saved route, so the next one is planned from scratch.
+function Planner.Forget(skillLine)
+  if ns.char and ns.char.routes then
+    ns.char.routes[skillLine] = nil
+  end
+end
+
+local MAX_MAKE_DEPTH = 4
+
+--[[
+Turns what a route uses into what to get: a material that's cheaper to make
+yourself (Bolt of Woolen Cloth for a tailor) is swapped for its own materials,
+after using the ones you already have.
+
+needed = { [item] = count }, order = list of items.
+Returns shopping (list of { item, count }, before subtracting what you have)
+and makes (list of { item, recipe, count, crafts }: what to make first).
+]]
+function Planner.Expand(needed, order)
+  local shopping, shoppingIndex = {}, {}
+  local makes, makesIndex = {}, {}
+  local used = {}  -- [item] = how many of what you have are spoken for
+
+  local function add(item, count)
+    local entry = shoppingIndex[item]
+    if not entry then
+      entry = { item = item, count = 0 }
+      shoppingIndex[item] = entry
+      table.insert(shopping, entry)
+    end
+    entry.count = entry.count + count
+  end
+
+  local function expand(item, count, depth)
+    local _, source, recipe = Prices.Buy(item)
+    if source ~= "craft" or not recipe or depth >= MAX_MAKE_DEPTH then
+      add(item, count)
+      return
+    end
+    -- Use what you have first; it stays on the list (as covered).
+    local spare = math.max(0, ns.HaveCount(item) - (used[item] or 0))
+    local fromStock = math.min(spare, count)
+    if fromStock > 0 then
+      used[item] = (used[item] or 0) + fromStock
+      add(item, fromStock)
+    end
+    local short = count - fromStock
+    if short <= 0 then
+      return
+    end
+    local crafts = math.ceil(short / recipe.count)
+    local make = makesIndex[item]
+    if not make then
+      make = { item = item, recipe = recipe, count = 0, crafts = 0 }
+      makesIndex[item] = make
+      table.insert(makes, make)
+    end
+    make.count = make.count + short
+    make.crafts = make.crafts + crafts
+    for _, reagent in ipairs(recipe.reagents) do
+      expand(reagent.item, reagent.count * crafts, depth + 1)
+    end
+  end
+
+  for _, item in ipairs(order) do
+    expand(item, needed[item], 0)
+  end
+  return shopping, makes
+end
+
+-- Materials for crafting a recipe some number of times: list of { item, count },
+-- with materials that are cheaper to make swapped for their own (see Expand),
+-- and the list of what to make first.
+function Planner.Materials(recipe, crafts)
+  local needed, order = {}, {}
+  for _, reagent in ipairs(recipe.reagents) do
+    if not needed[reagent.item] then
+      needed[reagent.item] = 0
+      table.insert(order, reagent.item)
+    end
+    needed[reagent.item] = needed[reagent.item] + reagent.count * crafts
+  end
+  return Planner.Expand(needed, order)
 end

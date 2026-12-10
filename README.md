@@ -5,12 +5,15 @@ Profit on every recipe, the best route to your target skill, and where to gather
 ## Features
 - **Profit on every recipe.** Each recipe shows what you'd make or lose crafting it: the better of its auction price (after the AH cut) and vendor price, minus the cost of its materials. Hover for the breakdown and its skill-up colors.
 - **Leveling guide.** Click the book button in the profession window's title bar, next to the close button. Type or slide a target skill and get a route from your current skill: what to craft and how many times (fail chance included), when to learn new recipes, and when to train the next rank.
-- **Route styles.** Most profit, Fewest crafts or Balanced. Hover the selector to compare all three.
+- **Route styles.** Most profit, Fewest crafts, Balanced or Least spent. Hover the selector to compare them. Once planned, your route stays the same as you level; the arrow button beside the selector plans a new one.
+- **Your own guides.** Save the route as a guide and change its steps, start one from scratch, or import one someone shared. Follow it instead of the planned route; share it as one line of text.
+- **Make it or buy it.** Materials you can craft yourself for less (Bolt of Woolen Cloth for a tailor) are priced and listed as their own materials. Recipes with a cooldown, like transmutes, are left out.
 - **Where to learn recipes.** Trainers with names and zones, vendors, drops and quest rewards.
 - **Shopping list.** Everything the route needs, minus what's in your bags and bank. Send it to Auctionator as a shopping list.
 - **Plan.** Choose how many of a recipe you want. The status shows whether everything is in your bags, some is in your bank or on other characters, or what you're short of. If you're short, an optional popup at the side of your screen lists what you still need and ticks items off as you get them.
-- **Gathering tooltips.** Herbs, ore veins and skinnable creatures show the skill they need and yours, colored for how likely a skill-up is.
+- **Gathering tooltips.** Herbs, ore veins and skinnable creatures show the skill they need and yours, colored for how likely a skill-up is. Off by default; turn them on in the settings or with `/sage nodes`.
 - **Gathering guide.** Herbalism, Mining, Skinning and Fishing: pick a target skill and see where to go at each skill range, what you'll find there with values, and when to train the next rank.
+- **Settings and minimap button.** Options > AddOns > Profession Sage (or `/sage options`). The minimap button opens the guide; turn it off there or with `/sage minimap`.
 
 ## Works with (optional)
 - [Auctionator](https://www.curseforge.com/wow/addons/auctionator): auction prices and shopping lists. Recommended.
@@ -25,6 +28,9 @@ Without them the addon uses vendor prices, and remembers trainers, vendors and p
 - `/sage`: open or close the guide (with a profession open)
 - `/sage profit`: show or hide profit next to recipes
 - `/sage cut <percent>`: auction house cut used for profit (default 5)
+- `/sage options`: open the settings
+- `/sage minimap`: show or hide the minimap button
+- `/sage nodes`: show or hide the gathering skill in herb, ore and creature tooltips
 - `/sage track` / `/sage clear`: show or stop the materials popup
 - `/sage errors`: list errors the addon caught (for bug reports)
 

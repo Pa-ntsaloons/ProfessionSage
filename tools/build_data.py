@@ -18,7 +18,7 @@ CACHE = sys.argv[2] if len(sys.argv) > 2 else learn_data.CACHE
 OUT = learn_data.DATA
 
 TABLES = ["SkillLine", "SkillLineAbility", "SpellName", "SpellEffect", "SpellReagents",
-          "ItemEffect", "ItemXItemEffect", "Item", "ItemSparse"]
+          "ItemEffect", "ItemXItemEffect", "Item", "ItemSparse", "SpellLevels", "SpellCooldowns"]
 
 # Skill lines with recipes. Mining's smelting gives skill-ups; Herbalism,
 # Fishing and Skinning only have a few camp recipes (Fish Bowl and so on),
@@ -103,6 +103,20 @@ def main():
 
     sparse = {r["ID"]: r for r in table("ItemSparse")}
 
+    # Cooldown between crafts in seconds (transmutes, Mooncloth); a minute or more.
+    spell_cooldowns = {}
+    for r in table("SpellCooldowns"):
+        ms = max(num(r["RecoveryTime"]), num(r["CategoryRecoveryTime"]))
+        if ms >= 60000:
+            spell_cooldowns[r["SpellID"]] = max(spell_cooldowns.get(r["SpellID"], 0), ms // 1000)
+
+    # Character level needed to learn a recipe (poisons have one; most don't).
+    spell_levels = {}
+    for r in table("SpellLevels"):
+        level = max(num(r["SpellLevel"]), num(r["BaseLevel"]))
+        if level > 1:
+            spell_levels[r["SpellID"]] = level
+
     recipes = {p: [] for p in PROFESSIONS}
     seen = set()
     skipped = 0
@@ -161,6 +175,12 @@ def main():
             min((num(sparse[str(i)]["BuyPrice"]) for i in recipe_items if str(i) in sparse), default=0),
         ))
 
+    levels = sorted((num(spell), spell_levels[str(row[0])]) for p in PROFESSIONS for row in recipes[p]
+                    if str(row[0]) in spell_levels for spell in [row[0]])
+
+    cooldowns = sorted((row[0], spell_cooldowns[str(row[0])]) for p in PROFESSIONS for row in recipes[p]
+                       if str(row[0]) in spell_cooldowns)
+
     vendor = []
     for item in VENDOR_REAGENTS:
         row = sparse.get(str(item))
@@ -199,6 +219,22 @@ def main():
             spell, learn, yellow, grey, item, count, mats, source, race, ups, exact, cost = row
             lines.append(f'    {{{spell},{learn},{yellow},{grey},{item},{count},"{mats}",{source},{race},{ups},{exact},{cost}}},')
         lines.append("  },")
+    lines += [
+        "}",
+        "",
+        "-- [recipe spell] = character level needed to learn it (only recipes that have one)",
+        "ns.RECIPE_LEVELS = {",
+    ]
+    for spell, level in levels:
+        lines.append(f"  [{spell}] = {level},")
+    lines += [
+        "}",
+        "",
+        "-- [recipe spell] = seconds between crafts (only recipes with a cooldown)",
+        "ns.RECIPE_COOLDOWNS = {",
+    ]
+    for spell, seconds in cooldowns:
+        lines.append(f"  [{spell}] = {seconds},")
     lines += [
         "}",
         "",

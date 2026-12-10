@@ -12,7 +12,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BUILD = "1.60.1.70938"  # the WoW Forever client build the data comes from
+BUILD = "1.60.1.71346"  # the WoW Forever client build the data comes from
 CACHE = os.path.join(HERE, ".cache")
 DATA = os.path.join(HERE, "..", "Data.lua")
 LEARN_LEVELS = os.path.join(HERE, "learn_levels.csv")

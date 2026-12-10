@@ -199,8 +199,13 @@ local function addSkinningLine(tooltip)
   end
 end
 
+-- Off unless turned on with /sage nodes.
+local function enabled()
+  return ns.db ~= nil and ns.db.nodeTooltips
+end
+
 local function onShow(tooltip)
-  if added then
+  if added or not enabled() then
     return
   end
   ns.SafeCall("gathering tooltip", function()
@@ -220,14 +225,14 @@ local types = TooltipDataProcessor and Enum and Enum.TooltipDataType
 if types then
   if types.Unit then
     TooltipDataProcessor.AddTooltipPostCall(types.Unit, function(tooltip)
-      if tooltip == GameTooltip and not added then
+      if tooltip == GameTooltip and not added and enabled() then
         ns.SafeCall("gathering tooltip", addSkinningLine, tooltip)
       end
     end)
   end
   if types.Object then
     TooltipDataProcessor.AddTooltipPostCall(types.Object, function(tooltip)
-      if tooltip == GameTooltip and not added then
+      if tooltip == GameTooltip and not added and enabled() then
         ns.SafeCall("gathering tooltip", addNodeLine, tooltip)
       end
     end)
