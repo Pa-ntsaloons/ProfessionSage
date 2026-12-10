@@ -37,6 +37,10 @@ Open Herbalism, Mining, Skinning or Fishing to see **where to go at your skill**
 
 Pick a target skill and the gathering guide lays out each skill range on the way, with a **Train** step wherever you need the next rank. Herbs, ore veins and skinnable creatures can show **the skill they need** right in their tooltip, next to yours (turn it on with `/sage nodes`).
 
+## Farming tracker
+
+A small window that counts what you loot while you farm: coin, items and what they're worth, with your **gold per hour** and the skill-ups you get. It lists your most recent loot, pauses and resets when you want, and keeps going after a reload. Open it with `/sage session` or shift-click the minimap button.
+
 ---
 
 ## Works with (all optional)
@@ -58,6 +62,7 @@ Without them, Profession Sage uses vendor prices and remembers trainers, vendors
 - `/sage minimap`: show or hide the minimap button
 - `/sage nodes`: show or hide the gathering skill in tooltips
 - `/sage track` / `/sage clear`: show or stop the materials popup
+- `/sage session`: show or hide the farming tracker
 - `/sage errors`: list errors the addon caught
 
 ## Good to know

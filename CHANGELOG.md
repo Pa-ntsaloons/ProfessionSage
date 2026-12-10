@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.0 — 2026-12-10
+
+### Farming tracker
+- A new small window counts what you loot while you farm: the coin, the items and what they're worth (what they'd sell for after the auction cut, or to a vendor when that's more), the total and your **gold per hour**.
+- It lists the items you've looted most recently with how many and their value; hover one for how many per hour and the price of each. Skill-ups you get during the session are listed too.
+- Pause, resume and reset the session with its buttons. It keeps going after a reload, and time spent logged out doesn't count. Closing the window doesn't stop it, and Escape doesn't close it.
+- Open it with `/sage session` (or `/sage farm`), by shift-clicking the minimap button, or from the settings page.
+
 ## 2.5.0 — 2026-12-09
 
 ### Your own leveling guides

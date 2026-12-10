@@ -142,7 +142,7 @@ local function createPanel()
 
   local general = heading(panel, "General", sub)
   local last = checkbox(panel, general, "minimapButton", "Show minimap button",
-    "A button on the minimap: left-click opens the leveling guide, right-click opens these settings. Drag it to move it.",
+    "A button on the minimap: left-click opens the leveling guide, shift-click the farming tracker, right-click these settings. Drag it to move it.",
     function() Options.UpdateMinimapButton() end)
   last = checkbox(panel, last, "showRowProfit", "Show profit next to recipes",
     "Each recipe in the profession window shows what one craft earns or loses.",
@@ -159,9 +159,21 @@ local function createPanel()
     "The shopping list and costs leave out materials already in your bags and bank.", refreshGuide)
 
   local prices = heading(panel, "Prices", last)
-  slider(panel, prices, "ahCut", "Auction house cut (%)",
+  local cut = slider(panel, prices, "ahCut", "Auction house cut (%)",
     "The share of a sale the auction house keeps, used when working out what selling something brings back.",
     0, 20, function() ns.Fire("PRICES_CHANGED") end)
+
+  local farming = heading(panel, "Farming tracker", cut, 24)
+  local farmingNote = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  farmingNote:SetPoint("TOPLEFT", farming, "BOTTOMLEFT", 0, -6)
+  farmingNote:SetWidth(520)
+  farmingNote:SetJustifyH("LEFT")
+  farmingNote:SetText("A small window that counts the coin and items you loot, what they're worth and your gold per hour. Also /sage session, or shift-click the minimap button.")
+  local farmingButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  farmingButton:SetSize(180, 22)
+  farmingButton:SetPoint("TOPLEFT", farmingNote, "BOTTOMLEFT", 0, -8)
+  farmingButton:SetText("Show farming tracker")
+  farmingButton:SetScript("OnClick", function() ns.Session.Toggle() end)
 
   panel:SetScript("OnShow", function()
     for _, refresh in ipairs(refreshers) do
@@ -233,6 +245,8 @@ local function createMinimapButton()
   button:SetScript("OnClick", function(_, mouseButton)
     if mouseButton == "RightButton" then
       Options.Open()
+    elseif IsShiftKeyDown() and ns.Session then
+      ns.Session.Toggle()
     elseif ns.OpenGuide then
       ns.OpenGuide()
     end
@@ -248,6 +262,7 @@ local function createMinimapButton()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText(ns.TITLE)
     GameTooltip:AddLine("|cffffff00Left-click|r to open the leveling guide", 0.8, 0.8, 0.8)
+    GameTooltip:AddLine("|cffffff00Shift-click|r for the farming tracker", 0.8, 0.8, 0.8)
     GameTooltip:AddLine("|cffffff00Right-click|r for settings", 0.8, 0.8, 0.8)
     GameTooltip:AddLine("|cffffff00Drag|r to move this button", 0.8, 0.8, 0.8)
     GameTooltip:Show()

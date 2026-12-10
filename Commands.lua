@@ -10,6 +10,7 @@ local function printHelp()
   print("  /sage cut <percent> - auction house cut used for profit (now " .. ns.db.ahCut .. "%)")
   print("  /sage track - show the materials popup again")
   print("  /sage clear - stop tracking materials")
+  print("  /sage session - show or hide the farming tracker (loot, gold per hour)")
 end
 
 local commands = {}
@@ -57,6 +58,11 @@ end
 function commands.clear()
   ns.Tracker:Clear()
 end
+
+function commands.session()
+  ns.Session.Toggle()
+end
+commands.farm = commands.session
 
 function commands.errors()
   local errors = ns.db.errors or {}

@@ -13,6 +13,7 @@ Profit on every recipe, the best route to your target skill, and where to gather
 - **Plan.** Choose how many of a recipe you want. The status shows whether everything is in your bags, some is in your bank or on other characters, or what you're short of. If you're short, an optional popup at the side of your screen lists what you still need and ticks items off as you get them.
 - **Gathering tooltips.** Herbs, ore veins and skinnable creatures show the skill they need and yours, colored for how likely a skill-up is. Off by default; turn them on in the settings or with `/sage nodes`.
 - **Gathering guide.** Herbalism, Mining, Skinning and Fishing: pick a target skill and see where to go at each skill range, what you'll find there with values, and when to train the next rank.
+- **Farming tracker.** A small window that counts the coin and items you loot, what they're worth, your gold per hour and your skill-ups. Open it with `/sage session` or shift-click the minimap button.
 - **Settings and minimap button.** Options > AddOns > Profession Sage (or `/sage options`). The minimap button opens the guide; turn it off there or with `/sage minimap`.
 
 ## Works with (optional)
@@ -32,6 +33,7 @@ Without them the addon uses vendor prices, and remembers trainers, vendors and p
 - `/sage minimap`: show or hide the minimap button
 - `/sage nodes`: show or hide the gathering skill in herb, ore and creature tooltips
 - `/sage track` / `/sage clear`: show or stop the materials popup
+- `/sage session`: show or hide the farming tracker
 - `/sage errors`: list errors the addon caught (for bug reports)
 
 ## Recipe data
