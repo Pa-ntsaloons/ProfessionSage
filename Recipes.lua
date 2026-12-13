@@ -394,7 +394,7 @@ ns.On("NEW_RECIPE_LEARNED", queueScan)
 -- trainer recipes). Kept account-wide: they're the same for every character.
 --------------------------------------------------------------------------------
 
-local function scanTrainer()
+local function scanTrainer(wholeList)
   if not (GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceSkillReq) or not ns.db then
     return
   end
@@ -420,6 +420,7 @@ local function scanTrainer()
   end
 
   local learned = 0
+  local taught = {}  -- [skill line] = { [recipe spell] = true }
   for index = 1, GetNumTrainerServices() do
     local serviceName, subText = GetTrainerServiceInfo(index)
     local skillName, skillRank = GetTrainerServiceSkillReq(index)
@@ -438,6 +439,10 @@ local function scanTrainer()
       local link = GetTrainerServiceItemLink and GetTrainerServiceItemLink(index)
       local itemID = link and tonumber(link:match("item:(%d+)"))
       local recipe = (itemID and lookup.byItem[itemID]) or lookup.byName[serviceName]
+      if recipe then
+        taught[skillLine] = taught[skillLine] or {}
+        taught[skillLine][recipe.spell] = true
+      end
       if recipe and ns.db.learnAt[recipe.spell] ~= skillRank then
         ns.db.learnAt[recipe.spell] = skillRank
         recipe.learn, recipe.learnExact = skillRank, true
@@ -449,6 +454,9 @@ local function scanTrainer()
         learned = learned + 1
       end
     end
+  end
+  for skillLine, spells in pairs(taught) do
+    ns.Sources.RememberTaught(skillLine, spells, wholeList)
   end
   if learned > 0 then
     ns.Fire("KNOWN_CHANGED")
@@ -477,7 +485,7 @@ local function scanWholeTrainer()
       SetTrainerServiceTypeFilter(filter, true, false)
     end
   end
-  local ok, problem = pcall(scanTrainer)
+  local ok, problem = pcall(scanTrainer, true)
   for _, filter in ipairs(TRAINER_FILTERS) do
     if not saved[filter] then
       SetTrainerServiceTypeFilter(filter, false, false)

@@ -5,11 +5,13 @@
 ## Author: Pa_nts
 ## Version: 2.6.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
-## OptionalDeps: Auctionator, Questie, QuestieDB, TomTom, Syndicator, ClassicUIForever, Blizzard_Professions
+## OptionalDeps: Auctionator, TradeSkillMaster, Questie, QuestieDB, TomTom, Syndicator, ClassicUIForever, Blizzard_Professions
 ## SavedVariables: ProfessionSageDB
 ## SavedVariablesPerCharacter: ProfessionSageCharDB
 
+Libs\LibAHPrices\LibAHPrices.lua
 Data.lua
+Trainers.lua
 Gathering.lua
 Core.lua
 Recipes.lua
@@ -17,6 +19,7 @@ Prices.lua
 Sources.lua
 Planner.lua
 Guides.lua
+FishCook.lua
 Tracker.lua
 Session.lua
 NodeTooltips.lua

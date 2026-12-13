@@ -16,6 +16,7 @@ BUILD = "1.60.1.71346"  # the WoW Forever client build the data comes from
 CACHE = os.path.join(HERE, ".cache")
 DATA = os.path.join(HERE, "..", "Data.lua")
 LEARN_LEVELS = os.path.join(HERE, "learn_levels.csv")
+TRAINER_LEVELS = os.path.join(HERE, "trainer_levels.csv")
 
 FIELDS = ["recipe_spell", "skill", "name", "source"]
 REMOVED = "removed"
@@ -51,6 +52,15 @@ def confirmed_levels():
             except ValueError:
                 levels[row["recipe_spell"]] = 0
     return levels
+
+
+def trainer_levels():
+    """{recipe spell: skill needed to learn it} for recipes taught by a trainer
+    or a quest, from trainer_levels.csv (written by build_trainers.py)."""
+    if not os.path.exists(TRAINER_LEVELS):
+        return {}
+    with open(TRAINER_LEVELS, encoding="utf-8", newline="") as f:
+        return {row["recipe_spell"]: int(row["skill"]) for row in csv.DictReader(f)}
 
 
 def spell_names_path(build=BUILD, cache=CACHE):

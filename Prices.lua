@@ -12,26 +12,96 @@ function Prices.HasAuctionator()
   return v1 ~= nil and type(v1.GetAuctionPriceByItemID) == "function"
 end
 
--- Last scanned auction price, or nil.
+--------------------------------------------------------------------------------
+-- Where auction prices come from: another addon's, or our own scans
+-- (LibAHPrices). Automatic uses the first one installed, our own last.
+--------------------------------------------------------------------------------
+
+local scanner = LibAHPrices
+
+-- The cheapest listed now, else what it usually goes for.
+local TSM_PRICE = "first(DBMinBuyout, DBMarket, DBRegionMarketAvg)"
+
+Prices.SOURCES = {
+  {
+    key = "auctionator", label = "Auctionator",
+    installed = Prices.HasAuctionator,
+    price = function(item)
+      return api().GetAuctionPriceByItemID(ns.CALLER, item)
+    end,
+  },
+  {
+    key = "tsm", label = "TradeSkillMaster",
+    installed = function()
+      return TSM_API ~= nil and type(TSM_API.GetCustomPriceValue) == "function"
+    end,
+    price = function(item)
+      return (TSM_API.GetCustomPriceValue(TSM_PRICE, "i:" .. item))
+    end,
+  },
+  {
+    key = "builtin", label = "Built-in scanner",
+    installed = function() return true end,
+    price = function(item)
+      return (scanner:GetPrice(item))
+    end,
+  },
+}
+
+-- The source in use: the one chosen in the settings when it's installed, else
+-- the first that is.
+function Prices.Source()
+  local chosen = ns.db and ns.db.priceSource
+  local first
+  for _, source in ipairs(Prices.SOURCES) do
+    if source.installed() then
+      if source.key == chosen then
+        return source
+      end
+      first = first or source
+    end
+  end
+  return first
+end
+
+-- Our own scanner is in use and hasn't scanned yet.
+function Prices.NeedsScan()
+  return Prices.Source().key == "builtin" and not scanner:GetLastScan()
+end
+
+-- One line about where prices come from.
+function Prices.SourceText()
+  local source = Prices.Source()
+  if source.key ~= "builtin" then
+    return "Prices: " .. source.label .. ", or a vendor when cheaper."
+  elseif not scanner.supported then
+    return "Prices: vendors only."
+  elseif Prices.NeedsScan() then
+    return "No full auction scan yet: click Scan prices at the auction house."
+  end
+  return "Prices: scanned " .. scanner:LastScanText() .. ", or a vendor when cheaper."
+end
+
+-- Applies the chosen source: the scan button is only there for our scanner.
+function Prices.UpdateSource()
+  scanner:SetScanButtonShown(ns.TITLE, Prices.Source().key == "builtin")
+  ns.Fire("PRICES_CHANGED")
+end
+
+function Prices.SetSource(key)
+  ns.db.priceSource = key
+  Prices.UpdateSource()
+end
+
+-- Lowest auction price, or nil.
 function Prices.Auction(item)
-  local v1 = api()
-  if not item or not v1 or not v1.GetAuctionPriceByItemID then
+  if not item then
     return nil
   end
-  local ok, price = pcall(v1.GetAuctionPriceByItemID, ns.CALLER, item)
+  local ok, price = pcall(Prices.Source().price, item)
   if ok and type(price) == "number" and price > 0 then
     return price
   end
-end
-
--- Days since the auction price was seen, or nil.
-function Prices.AuctionAge(item)
-  local v1 = api()
-  if not item or not v1 or not v1.GetAuctionAgeByItemID then
-    return nil
-  end
-  local ok, age = pcall(v1.GetAuctionAgeByItemID, ns.CALLER, item)
-  return ok and type(age) == "number" and age or nil
 end
 
 -- Price at a vendor that always sells it, or nil.
@@ -138,45 +208,60 @@ function Prices.BuyTag(source)
   return ""
 end
 
--- Whether Auctionator already adds the auction price to item tooltips.
-local function auctionatorShowsPrice()
+-- The auction price Auctionator adds to item tooltips, or nil.
+local function auctionatorTooltipPrice(item)
   local config = Auctionator and Auctionator.Config
-  if not config or type(config.Get) ~= "function" or not config.Options then
-    return false
+  if not Prices.HasAuctionator() or not config or type(config.Get) ~= "function" or not config.Options then
+    return nil
   end
   local ok, on = pcall(config.Get, config.Options.AUCTION_TOOLTIPS)
-  return ok and on ~= false
+  if not ok or on == false then
+    return nil
+  end
+  local okPrice, price = pcall(api().GetAuctionPriceByItemID, ns.CALLER, item)
+  return okPrice and price or nil
 end
 
--- Adds the price for buying one, when known: the merchant price when a vendor
--- sells it for less than the AH, or what it costs to make, with the AH price
--- under it for comparison. Lines Auctionator already shows on item tooltips
--- (the auction price) are left out.
+-- The label for our auction price on an item tooltip, or nil when Auctionator
+-- already shows that price there. When its price is a different one (we use
+-- another source), the label says where ours is from.
+function Prices.AuctionLabel(item)
+  local theirs = auctionatorTooltipPrice(item)
+  if not theirs then
+    return "Auction price"
+  elseif theirs ~= Prices.Auction(item) then
+    return string.format("Auction price (%s)", Prices.Source().label)
+  end
+end
+
+-- Adds what getting one costs, for each way that's known: making it, a vendor
+-- that always sells it, the auction house. The cheapest, which our costs use,
+-- is bright and the others grey. The auction price is left out when
+-- Auctionator already shows it.
 function Prices.AddBuyLine(tooltip, item)
   local buy, source = Prices.Buy(item)
   if not buy then
     return
   end
-  local auctionShown = auctionatorShowsPrice()
-  if source == "auction" and auctionShown then
-    return
-  end
-  tooltip:AddLine(" ")
-  if source == "craft" then
-    ns.TooltipPair(tooltip, "Make it yourself", ns.Coins(buy))
-    local purchase, where = Prices.Purchase(item)
-    if purchase and not (where == "auction" and auctionShown) then
-      tooltip:AddDoubleLine(where == "vendor" and "Vendor price" or "Auction price", ns.Coins(purchase),
-        0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+  local auctionLabel = Prices.AuctionLabel(item)
+  local ways = {
+    { key = "craft", label = "Make it yourself", price = source == "craft" and buy },
+    { key = "vendor", label = "Buy from a vendor", price = Prices.Vendor(item) },
+    { key = "auction", label = auctionLabel, price = auctionLabel and Prices.Auction(item) },
+  }
+  local any = false
+  for _, way in ipairs(ways) do
+    if way.price then
+      if not any then
+        tooltip:AddLine(" ")
+        any = true
+      end
+      if way.key == source then
+        ns.TooltipPair(tooltip, way.label, ns.Coins(way.price))
+      else
+        tooltip:AddDoubleLine(way.label, ns.Coins(way.price), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+      end
     end
-  elseif source == "vendor" then
-    ns.TooltipPair(tooltip, "Buy from a vendor", ns.Coins(buy))
-    local auction = Prices.Auction(item)
-    if auction and not auctionShown then
-      tooltip:AddDoubleLine("Auction price", ns.Coins(auction), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
-    end
-  else
-    ns.TooltipPair(tooltip, "Auction price", ns.Coins(buy))
   end
 end
 
@@ -270,6 +355,8 @@ local function merchantItem(index)
   end
 end
 
+Prices.MerchantItem = merchantItem
+
 local function learnMerchant()
   if not ns.db or not GetMerchantNumItems or not GetMerchantItemID then
     return
@@ -296,7 +383,34 @@ local queueMerchant = ns.Debounce(learnMerchant, 0.5)
 ns.On("MERCHANT_SHOW", queueMerchant)
 ns.On("MERCHANT_UPDATE", queueMerchant)
 
+function Prices.PlayScanSound()
+  PlaySound(SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3 or 12889, "Master")
+end
+
+local toldToScan = false
+ns.On("AUCTION_HOUSE_SHOW", function()
+  if not toldToScan and scanner.supported and Prices.NeedsScan() then
+    toldToScan = true
+    ns.Print("no full auction scan yet. Click Scan prices at the top of the auction house.")
+  end
+end)
+
 ns.Listen("LOGIN", function()
+  scanner:RegisterStorage(ns.TITLE, ns.db.auctionPrices)
+  scanner:Listen(function(event, detail)
+    if event == "done" then
+      ns.Print(string.format("auction scan finished. Prices updated for %d items.", detail))
+      if ns.db.scanSound then
+        Prices.PlayScanSound()
+      end
+    elseif event == "failed" then
+      ns.Print("auction scan didn't finish. " .. detail)
+    end
+    if (event == "prices" or event == "done") and Prices.Source().key == "builtin" then
+      ns.Fire("PRICES_CHANGED")
+    end
+  end)
+  Prices.UpdateSource()
   local v1 = api()
   if v1 and type(v1.RegisterForDBUpdate) == "function" then
     pcall(v1.RegisterForDBUpdate, ns.CALLER, ns.Debounce(function() ns.Fire("PRICES_CHANGED") end, 1))

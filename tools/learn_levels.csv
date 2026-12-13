@@ -224,3 +224,4 @@ recipe_spell,skill,name,source
 16986,unknown,Blood Talon,wowhead.com/forever: no learn level stated (checked by hand)
 16987,unknown,Darkspear,wowhead.com/forever: no learn level stated (checked by hand)
 2334,50,Elixir of Minor Fortitude,in-game trainer scan
+439134,removed,Greater Mystic Wand,Season of Discovery copy of 14810 (same wand and skill levels); inferred from the client data

@@ -124,7 +124,11 @@ ns.GATHERING = {
         items = { { 13759, 225 }, { 13760, 225 }, { 13889, 225 }, { 13758, 225 }, { 13422, 225 },
                   { 13893, 225 }, { 13756, 225 }, { 13754, 225 }, { 13888, 225 } } },
     },
-    note = "Expert Fishing (to 225) is a book from Old Man Heming in Booty Bay; Artisan (to 300) is a quest from Nat Pagle in Dustwallow Marsh.",
+    -- Each shows until you can train up to `cap`, so not once you have that rank.
+    rankNotes = {
+      { cap = 225, text = "Expert Fishing (to 225) is a book from Old Man Heming in Booty Bay." },
+      { cap = 300, text = "Artisan Fishing (to 300) is a quest from Nat Pagle in Dustwallow Marsh." },
+    },
   },
 }
 
@@ -161,6 +165,8 @@ local function itemKeyword(skillLine, item)
   end
   return name
 end
+
+ns.NodeKeyword = itemKeyword
 
 -- [zone name] = { [node name] = count } for one profession.
 local function nodeCounts(skillLine)

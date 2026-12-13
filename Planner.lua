@@ -41,13 +41,20 @@ end
 
 -- What it costs to start using a recipe: 0 if known or from a trainer (trainer
 -- fees aren't in the data), the recipe item's auction price, or nil when the
--- recipe can't be priced (a drop or vendor recipe that isn't on the AH).
+-- recipe can't be priced (a drop or vendor recipe that isn't on the AH) or
+-- you can't buy or train it ("other": a quest, or a specialization you lack).
 local function acquireCost(recipe)
   if Recipes.IsKnown(recipe) then
     return 0, "known"
   end
-  if not recipe.recipeItem then
+  if ns.Sources.MissingSpec(recipe) then
+    return nil, "other"
+  end
+  if ns.Sources.IsTrainerTaught(recipe) then
     return 0, "trainer"
+  end
+  if not recipe.recipeItem then
+    return nil, "other"
   end
   local auction = Prices.Auction(recipe.recipeItem)
   local vendor = recipe.recipeVendorPrice and ns.Sources.IsVendorSold(recipe.recipeItem) and recipe.recipeVendorPrice
@@ -69,7 +76,7 @@ options: skillLine, from, to, maxRank (the cap you're trained for now),
 
 Returns {
   steps = list of
-    { kind = "craft", recipe, from, to, crafts, cost, each }
+    { kind = "craft", recipe, from, to, crafts, cost, each, makes (materials to make first) }
     { kind = "learn", recipe, cost, how = "trainer" / "auction" }
     { kind = "train", at, rank, skillLine }
     { kind = "stuck", at, skillLine }
@@ -240,8 +247,7 @@ end
 -- fractional, as expected counts). reached = the skill the steps get to.
 function Planner.Finish(steps, reached)
   local total, materials, resale, learning, craftCount = 0, 0, 0, 0, 0
-  local needed = {}
-  local order = {}
+  local needs = Planner.NewMaterials()
   for _, step in ipairs(steps) do
     if step.kind == "learn" then
       total = total + step.cost
@@ -257,19 +263,12 @@ function Planner.Finish(steps, reached)
       materials = materials + step.cost
       resale = resale + step.resale
       total = total + step.net
-      for _, reagent in ipairs(step.recipe.reagents) do
-        if not needed[reagent.item] then
-          needed[reagent.item] = 0
-          table.insert(order, reagent.item)
-        end
-        needed[reagent.item] = needed[reagent.item] + reagent.count * step.crafts
-      end
+      step.makes = needs.Add(step.recipe, step.crafts)
     end
   end
-  local shopping, makes = Planner.Expand(needed, order)
 
   -- total = recipes + materials - money back from selling what you make.
-  return { steps = steps, shopping = shopping, makes = makes, total = total, materials = materials,
+  return { steps = steps, shopping = needs.shopping, makes = needs.makes, total = total, materials = materials,
            resale = resale, learning = learning, crafts = craftCount, reached = reached }
 end
 
@@ -349,7 +348,15 @@ local function resume(saved, options)
         return nil
       end
       if stillUsed[step.spell] and not Recipes.IsKnown(recipe) then
-        table.insert(steps, { kind = "learn", recipe = recipe, cost = step.cost, how = step.how })
+        -- Planned before the addon knew you can't get this one, or from a
+        -- trainer who doesn't teach it.
+        local cost, how = acquireCost(recipe)
+        if how == "other" or (step.how == "trainer" and how ~= "trainer") then
+          return nil
+        end
+        table.insert(steps, { kind = "learn", recipe = recipe,
+                              -- Today's price; the one it was planned with only when there's none now.
+                              cost = cost or step.cost, how = cost and how or step.how })
       end
     elseif step.kind == "train" then
       -- Done once you're trained past it.
@@ -390,21 +397,38 @@ end
 
 local MAX_MAKE_DEPTH = 4
 
+-- A list of { item, recipe, count, crafts } where each item has one entry.
+local function makeList()
+  local list, index = {}, {}
+  return list, function(item, recipe, count, crafts)
+    local make = index[item]
+    if not make then
+      make = { item = item, recipe = recipe, count = 0, crafts = 0 }
+      index[item] = make
+      table.insert(list, make)
+    end
+    make.count = make.count + count
+    make.crafts = make.crafts + crafts
+  end
+end
+
 --[[
 Turns what a route uses into what to get: a material that's cheaper to make
 yourself (Bolt of Woolen Cloth for a tailor) is swapped for its own materials,
 after using the ones you already have.
 
-needed = { [item] = count }, order = list of items.
-Returns shopping (list of { item, count }, before subtracting what you have)
-and makes (list of { item, recipe, count, crafts }: what to make first).
+Returns an object for adding what each step uses, in order:
+  shopping = list of { item, count }, before subtracting what you have
+  makes    = list of { item, recipe, count, crafts }: what to make first
+  Add(recipe, crafts) -> the makes for just that step
 ]]
-function Planner.Expand(needed, order)
+function Planner.NewMaterials()
   local shopping, shoppingIndex = {}, {}
-  local makes, makesIndex = {}, {}
-  local used = {}  -- [item] = how many of what you have are spoken for
+  local makes, addMake = makeList()
+  local used = {}   -- [item] = how many of what you have are spoken for
+  local extra = {}  -- [item] = left over from making more than was needed
 
-  local function add(item, count)
+  local function addShopping(item, count)
     local entry = shoppingIndex[item]
     if not entry then
       entry = { item = item, count = 0 }
@@ -414,10 +438,10 @@ function Planner.Expand(needed, order)
     entry.count = entry.count + count
   end
 
-  local function expand(item, count, depth)
+  local function expand(item, count, depth, addStepMake)
     local _, source, recipe = Prices.Buy(item)
     if source ~= "craft" or not recipe or depth >= MAX_MAKE_DEPTH then
-      add(item, count)
+      addShopping(item, count)
       return
     end
     -- Use what you have first; it stays on the list (as covered).
@@ -425,43 +449,41 @@ function Planner.Expand(needed, order)
     local fromStock = math.min(spare, count)
     if fromStock > 0 then
       used[item] = (used[item] or 0) + fromStock
-      add(item, fromStock)
+      addShopping(item, fromStock)
     end
     local short = count - fromStock
+    local fromExtra = math.min(extra[item] or 0, short)
+    short = short - fromExtra
+    extra[item] = (extra[item] or 0) - fromExtra
     if short <= 0 then
       return
     end
     local crafts = math.ceil(short / recipe.count)
-    local make = makesIndex[item]
-    if not make then
-      make = { item = item, recipe = recipe, count = 0, crafts = 0 }
-      makesIndex[item] = make
-      table.insert(makes, make)
-    end
-    make.count = make.count + short
-    make.crafts = make.crafts + crafts
+    extra[item] = extra[item] + crafts * recipe.count - short
     for _, reagent in ipairs(recipe.reagents) do
-      expand(reagent.item, reagent.count * crafts, depth + 1)
+      expand(reagent.item, reagent.count * crafts, depth + 1, addStepMake)
     end
+    -- After its own materials, so what to make first is first.
+    addMake(item, recipe, short, crafts)
+    addStepMake(item, recipe, short, crafts)
   end
 
-  for _, item in ipairs(order) do
-    expand(item, needed[item], 0)
+  local materials = { shopping = shopping, makes = makes }
+  function materials.Add(recipe, crafts)
+    local stepMakes, addStepMake = makeList()
+    for _, reagent in ipairs(recipe.reagents) do
+      expand(reagent.item, reagent.count * crafts, 0, addStepMake)
+    end
+    return stepMakes
   end
-  return shopping, makes
+  return materials
 end
 
 -- Materials for crafting a recipe some number of times: list of { item, count },
--- with materials that are cheaper to make swapped for their own (see Expand),
--- and the list of what to make first.
+-- with materials that are cheaper to make swapped for their own (see
+-- NewMaterials), and the list of what to make first.
 function Planner.Materials(recipe, crafts)
-  local needed, order = {}, {}
-  for _, reagent in ipairs(recipe.reagents) do
-    if not needed[reagent.item] then
-      needed[reagent.item] = 0
-      table.insert(order, reagent.item)
-    end
-    needed[reagent.item] = needed[reagent.item] + reagent.count * crafts
-  end
-  return Planner.Expand(needed, order)
+  local materials = Planner.NewMaterials()
+  materials.Add(recipe, crafts)
+  return materials.shopping, materials.makes
 end

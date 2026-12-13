@@ -10,13 +10,14 @@ Profession Sage adds profit numbers, a leveling guide and a gathering guide stra
 
 - Every recipe shows what you'd **make or lose** crafting it, in green or red.
 - Uses the better of the **auction price** (after the AH cut) or the **vendor price**, minus the cheapest way to buy the materials.
+- **Sort your recipes** by highest or lowest profit, from the window's Filter menu.
 - Hover a recipe for the full breakdown and the skill levels where it turns yellow, green and grey.
 
 ## Leveling guide
 
 Click the **book button** in the profession window's title bar, next to the close button. Type or slide the skill you want to reach and get a step-by-step route from where you are now:
 
-- **What to craft and how many times**, including crafts that won't give a point. Each step shows its skill-up chance.
+- **What to craft and how many times**, including crafts that won't give a point.
 - **When to learn new recipes**, and where: trainers by name and zone, vendors, drops, world drops and quest rewards.
 - **When to train** Journeyman, Expert and Artisan, and which trainers can teach you.
 - **Four route styles:** *Most profit*, *Fewest crafts*, *Balanced* or *Least spent*. Hover the selector to compare them.
@@ -26,6 +27,10 @@ Click the **book button** in the profession window's title bar, next to the clos
 - Knows the **character level** each rank and recipe needs.
 - Counts what you'll **make back by selling** what you craft, so you see the real cost (or profit) of leveling.
 - **Shopping list** of everything the route needs, minus what's already in your bags and bank. Send it to Auctionator in one click.
+
+## Waypoints
+
+**Shift-click** a vendor item, a recipe to learn, a rank step or a gathering zone, and you get a waypoint to the closest vendor, trainer or zone. **Right-click** to choose another from a list sorted by distance. Herb and ore zones point at a real node you can gather. The waypoint goes away when you get there, and if a vendor doesn't have your item you're sent on to the next one. Locations come from Questie; vendors you visit are remembered without it.
 
 ## Plan
 
@@ -37,6 +42,8 @@ Open Herbalism, Mining, Skinning or Fishing to see **where to go at your skill**
 
 Pick a target skill and the gathering guide lays out each skill range on the way, with a **Train** step wherever you need the next rank. Herbs, ore veins and skinnable creatures can show **the skill they need** right in their tooltip, next to yours (turn it on with `/sage nodes`).
 
+**Fishing and Cooking** can be leveled together: the *Fish + cook* guide shows where to fish, which fish to keep and what to cook with them.
+
 ## Farming tracker
 
 A small window that counts what you loot while you farm: coin, items and what they're worth, with your **gold per hour** and the skill-ups you get. It lists your most recent loot, pauses and resets when you want, and keeps going after a reload. Open it with `/sage session` or shift-click the minimap button.
@@ -46,12 +53,14 @@ A small window that counts what you loot while you farm: coin, items and what th
 ## Works with (all optional)
 
 - **Auctionator**: auction prices and shopping lists. Recommended.
-- **Questie**: vendors, drops, quests and trainers for each recipe.
+- **TradeSkillMaster**: auction prices.
+- **Questie**: vendors, drops, quests and trainers for each recipe, and the locations for waypoints.
+- **TomTom**: waypoints also get its arrow.
 - **GatherMate2**: sorts gathering zones by the nodes you've found.
 - **Syndicator** (or Baganator): shows which of your other characters have the materials you need.
 - **ClassicUI Forever**: works with its classic trade skill window.
 
-Without them, Profession Sage uses vendor prices and remembers trainers, vendors and prices as you visit them.
+Without them, Profession Sage **scans auction prices itself** (click *Scan prices* at the auction house) and remembers trainers, vendors and prices as you visit them.
 
 ## Commands
 
@@ -62,13 +71,15 @@ Without them, Profession Sage uses vendor prices and remembers trainers, vendors
 - `/sage minimap`: show or hide the minimap button
 - `/sage nodes`: show or hide the gathering skill in tooltips
 - `/sage track` / `/sage clear`: show or stop the materials popup
+- `/sage scan`: scan auction prices (at the auction house)
+- `/sage source <auto, builtin, auctionator or tsm>`: where auction prices come from
 - `/sage session`: show or hide the farming tracker
 - `/sage errors`: list errors the addon caught
 
 ## Good to know
 
 - **Recipe data comes from the WoW Forever game client itself**: every recipe, its materials and its skill-up colors.
-- The skill needed to learn a **trainer recipe** isn't in the game data. Many are checked for WoW Forever already; the rest are estimated until you visit that profession's trainer once. After that it's exact.
+- Who teaches each **trainer recipe**, and the skill it needs, comes from the What's Training? addon by Sveng and others, plus the trainers you visit.
 - Prices are only as fresh as your last auction house scan.
 - The gathering guide follows the classic leveling zones.
 

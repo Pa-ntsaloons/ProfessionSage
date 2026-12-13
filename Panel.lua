@@ -21,6 +21,7 @@ local header, skillText, targetSlider, onlyKnownCheck, useBagsCheck, replanButto
 local totalText, totalSub, sourceText, trackButton, auctionatorButton
 local targetLabel, targetBox, modeButton, routeModeControl
 local panelBg, listInset
+local setListArt  -- defined with the backgrounds below
 local gatherView = {}  -- [skill line] = "craft" when Mining shows its smelting route
 local mode = "route"
 local current  -- { skillLine, skill, maxRank, target, result, gathering }
@@ -76,9 +77,25 @@ local function missingShopping(result)
   return list
 end
 
+-- The button of the list you're looking at stays pressed in, with white text.
+local function setPressed(button, pressed)
+  local texture = "Interface\\Buttons\\UI-Panel-Button-" .. (pressed and "Down" or "Up")
+  for _, part in ipairs({ "Left", "Middle", "Right" }) do
+    if button[part] then
+      button[part]:SetTexture(texture)
+    end
+  end
+  button:SetNormalFontObject(pressed and "GameFontHighlight" or "GameFontNormal")
+  -- Only when it changes: setting the state during a click cancels the click.
+  if button.pressedIn ~= pressed then
+    button.pressedIn = pressed
+    button:SetButtonState(pressed and "PUSHED" or "NORMAL", pressed)
+  end
+end
+
 local function updateTabs()
-  routeButton:SetEnabled(mode ~= "route")
-  shoppingButton:SetEnabled(mode ~= "shopping")
+  setPressed(routeButton, mode == "route")
+  setPressed(shoppingButton, mode == "shopping")
 end
 
 function Panel:Refresh()
@@ -148,15 +165,21 @@ local function gatheringEntries(skillLine, skill, maxRank, target)
                             skill = skill, maxRank = maxRank, skillLine = skillLine, items = bracket.items,
                             nextBracket = brackets[index + 1] })
     table.insert(entries, { kind = "zones", from = bracket.from, to = to, zones = bracket.zones,
-                            hasCounts = hasCounts })
+                            hasCounts = hasCounts, skillLine = skillLine, items = bracket.items, skill = skill })
     for _, item in ipairs(bracket.items) do
       if item.need < target then
-        table.insert(entries, { kind = "gather", item = item.item, need = item.need, skill = skill })
+        table.insert(entries, { kind = "gather", item = item.item, need = item.need, skill = skill,
+                                skillLine = skillLine, zones = bracket.zones })
       end
     end
     trainUpTo(to)  -- ranks you reach inside this range
   end
   trainUpTo(target)
+  for _, note in ipairs(guide.rankNotes or {}) do
+    if maxRank < note.cap then
+      table.insert(entries, { kind = "note", text = note.text })
+    end
+  end
   if guide.note then
     table.insert(entries, { kind = "note", text = guide.note })
   end
@@ -168,6 +191,15 @@ function Panel:ShowGatheringGuide(skillLine, skill, maxRank, target)
   scrollBox:SetDataProvider(CreateDataProvider(entries))
   setTotals(string.format("|cffffd100%s|r from %d to %d: where to go and what to gather", guide.noun, skill, target),
     "Prices: the better of AH (after cut) and vendor")
+  sourceText:SetText("Zones shown for your faction. Hover a zone line for the full list.")
+end
+
+-- Fishing and Cooking together (FishCook.lua).
+function Panel:ShowFishCook(target)
+  local entries, summary = ns.FishCook.Entries(target)
+  scrollBox:SetDataProvider(CreateDataProvider(entries), ScrollBoxConstants.RetainScrollPosition)
+  setTotals(string.format("|cffffd100Fishing|r %d and |cffffd100Cooking|r %d to %d", summary.fishing, summary.cooking, target),
+    summary.fish > 0 and string.format("About %d fish to catch and cook", summary.fish) or "Nothing left to cook for this target")
   sourceText:SetText("Zones shown for your faction. Hover a zone line for the full list.")
 end
 
@@ -234,6 +266,7 @@ function Panel:RefreshNow()
   local maxRank = info.maxSkillLevel or skill
   local name = ns.PROFESSION_NAMES[skillLine] or info.professionName or ""
   header:SetText(name)
+  setListArt(skillLine)
   if frame.SetPortraitToAsset then
     local _, _, profession = ns.GetProfessionSkill(skillLine)
     pcall(frame.SetPortraitToAsset, frame, profession and profession.icon or ICON_TAB)
@@ -244,9 +277,22 @@ function Panel:RefreshNow()
   -- smelting route).
   local gathering = ns.GATHERING[skillLine] ~= nil
   local showGuide = gathering and (skillLine ~= MINING or gatherView[skillLine] ~= "craft")
-  modeButton:SetShown(skillLine == MINING)
-  modeButton:SetText(showGuide and "Smelting route" or "Gathering guide")
-  setCraftingControlsShown(not showGuide)
+  local canFishCook = skill < ns.MAX_SKILL and (skillLine == ns.FishCook.FISHING or skillLine == ns.FishCook.COOKING)
+  local fishCook = canFishCook and ns.char.fishCook
+  modeButton:SetShown(skillLine == MINING or canFishCook)
+  if skillLine == MINING then
+    modeButton:SetText(showGuide and "Smelting route" or "Gathering guide")
+  else
+    modeButton:SetText(not fishCook and "Fish + cook" or skillLine == ns.FishCook.COOKING and "Cooking only" or "Fishing only")
+  end
+  setCraftingControlsShown(not showGuide and not fishCook)
+  if fishCook then
+    local target = syncTarget(skillLine, skill, maxRank, true)
+    targetLabel:SetText("Target skill")
+    current = { skillLine = skillLine, skill = skill, maxRank = maxRank, target = target, gathering = true }
+    self:ShowFishCook(target)
+    return
+  end
   if showGuide and skill < ns.MAX_SKILL then
     -- Same target as a crafting route: the gathering guide is a route to it.
     local target = syncTarget(skillLine, skill, maxRank, true)
@@ -284,7 +330,14 @@ function Panel:RefreshNow()
 
   local entries = {}
   if mode == "route" then
-    entries = result.steps
+    -- Materials to make yourself go above the recipe that uses them.
+    for _, step in ipairs(result.steps) do
+      for _, make in ipairs(step.makes or {}) do
+        table.insert(entries, { kind = "prep", item = make.item, recipe = make.recipe, count = make.count,
+                                crafts = make.crafts, usedBy = step.recipe })
+      end
+      table.insert(entries, step)
+    end
   else
     -- What to make yourself first (cheaper than buying it), then what to get.
     for _, make in ipairs(result.makes or {}) do
@@ -298,11 +351,7 @@ function Panel:RefreshNow()
   scrollBox:SetDataProvider(CreateDataProvider(entries), ScrollBoxConstants.RetainScrollPosition)
   showRouteTotals(result, target)
 
-  if not Prices.HasAuctionator() then
-    sourceText:SetText("Auctionator not found: only vendor prices are used.")
-  else
-    sourceText:SetText("Prices: Auctionator, or a vendor when cheaper.")
-  end
+  sourceText:SetText(Prices.SourceText())
   auctionatorButton:SetEnabled(Prices.HasAuctionator())
   updateTabs()
   -- Target, route style or options may have changed: the recipe list's
@@ -383,6 +432,47 @@ local function sideTabsGap(host, classic)
   return TAB_GAP + 14
 end
 
+-- Beside Blizzard's window: the same page texture behind the guide, and the
+-- profession's faint artwork behind the list, as it has behind the recipe.
+local PAGE_ATLAS, PAGE_WIDTH = "Profession-Background-Template2", 290 / 665  -- left page only
+local ART_ATLAS = "Profession-background-card-%s"
+local ART_NAMES = {
+  [171] = "Alchemy", [164] = "Blacksmithing", [333] = "Enchanting", [202] = "Engineering",
+  [165] = "leatherworking", [197] = "Tailoring", [185] = "Cooking", [129] = "FirstAid",
+  [186] = "Mining", [182] = "Herbalism", [393] = "skinning", [356] = "Fishing",
+  [40] = "Poisons", [633] = "lockpicking",
+}
+local LIST_FRAME_ATLAS = "common-insideframe"  -- the frame around the recipe
+local listArt, listFrame
+
+-- Part of an atlas (fractions of its width and height). False when the game doesn't have it.
+local function setAtlasPart(texture, atlas, left, right, top, bottom)
+  local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)
+  local file = info and (info.file or info.filename)
+  if not file then
+    return false
+  end
+  local width = info.rightTexCoord - info.leftTexCoord
+  local height = info.bottomTexCoord - info.topTexCoord
+  texture:SetTexture(file)
+  texture:SetTexCoord(info.leftTexCoord + left * width, info.leftTexCoord + right * width,
+    info.topTexCoord + top * height, info.topTexCoord + bottom * height)
+  return true
+end
+
+function setListArt(skillLine)
+  if not listArt or listArt.skillLine == skillLine then
+    return
+  end
+  listArt.skillLine = skillLine
+  -- The lower part, where the drawing is, without the card's dark edges.
+  local name = ART_NAMES[skillLine]
+  if not (name and setAtlasPart(listArt, ART_ATLAS:format(name), 0.025, 0.975, 0.22, 0.98)) then
+    listArt:SetTexCoord(0, 1, 0, 1)
+    listArt:SetColorTexture(0, 0, 0, 0.3)
+  end
+end
+
 -- Beside ClassicUI Forever's window: its stone background and its framed,
 -- dark list box, so the two windows look like a pair.
 local CLASSIC_MEDIA = "Interface\\AddOns\\ClassicUIForever\\Media\\"
@@ -394,6 +484,7 @@ local function setClassicLook(on)
   end
   classicLook = on
   if on then
+    panelBg:SetTexCoord(0, 1, 0, 1)
     panelBg:SetTexture(CLASSIC_MEDIA .. "UI-Background-Rock", "REPEAT", "REPEAT")
     panelBg:SetHorizTile(true)
     panelBg:SetVertTile(true)
@@ -401,8 +492,12 @@ local function setClassicLook(on)
   else
     panelBg:SetHorizTile(false)
     panelBg:SetVertTile(false)
-    panelBg:SetColorTexture(0.07, 0.06, 0.05, 0.96)
+    if not setAtlasPart(panelBg, PAGE_ATLAS, 0, PAGE_WIDTH, 0, 1) then
+      panelBg:SetTexCoord(0, 1, 0, 1)
+      panelBg:SetColorTexture(0.07, 0.06, 0.05, 0.96)
+    end
   end
+  listArt:SetShown(not on)
 
   if on and not classicListBox then
     classicListBox = CreateFrame("Frame", nil, listInset, "BackdropTemplate")
@@ -427,17 +522,22 @@ local function setClassicLook(on)
   if classicListBox then
     classicListBox:SetShown(on)
   end
-  for _, key in ipairs({ "Bg", "NineSlice" }) do
-    if listInset[key] then
-      listInset[key]:SetShown(not on)
-    end
+  if listFrame then
+    listFrame:SetShown(not on)
+  end
+  if listInset.NineSlice then
+    listInset.NineSlice:SetShown(not on and not listFrame)
   end
 end
 
 local detachButton, placeDetachButton
 
--- Beside the profession window, or where you dragged it once it's detached
--- (ns.db.panelDetached, saved at ns.db.panelPos).
+local sideButton
+local LEFT_GAP = 12  -- past the window's portrait
+
+-- Beside the profession window, on the side you chose (ns.db.panelLeft), or
+-- where you dragged it once it's detached (ns.db.panelDetached, saved at
+-- ns.db.panelPos).
 local function placePanel()
   -- Leave it alone mid-drag: the profession window updating (new page, tabs)
   -- would snap it back to where the drag started.
@@ -462,6 +562,9 @@ local function placePanel()
     frame:SetFrameStrata(strata)
   end
   frame:SetToplevel(pos and true or false)
+  -- Only on its own: kept on screen while attached, it would be pushed over
+  -- the profession window.
+  frame:SetClampedToScreen(pos and true or false)
   if detachButton then
     placeDetachButton()
   end
@@ -470,9 +573,14 @@ local function placePanel()
     frame:SetHeight(host:GetHeight())
     return
   end
-  local gap = sideTabsGap(host, classic)
-  frame:SetPoint("TOPLEFT", host, "TOPRIGHT", gap, 0)
-  frame:SetPoint("BOTTOMLEFT", host, "BOTTOMRIGHT", gap, 0)
+  if ns.db.panelLeft then
+    frame:SetPoint("TOPRIGHT", host, "TOPLEFT", -LEFT_GAP, 0)
+    frame:SetPoint("BOTTOMRIGHT", host, "BOTTOMLEFT", -LEFT_GAP, 0)
+  else
+    local gap = sideTabsGap(host, classic)  -- clear of the window's side tabs
+    frame:SetPoint("TOPLEFT", host, "TOPRIGHT", gap, 0)
+    frame:SetPoint("BOTTOMLEFT", host, "BOTTOMRIGHT", gap, 0)
+  end
 end
 
 local function updateDetachButton()
@@ -483,6 +591,12 @@ local function updateDetachButton()
   local texture = "Interface\\Buttons\\LockButton-" .. (ns.db.panelDetached and "Unlocked" or "Locked") .. "-Up"
   detachButton.icon:SetTexture(texture)
   detachButton.highlight:SetTexture(texture)
+  -- The arrow beside it points to the side the guide would move to.
+  local arrow = "Interface\\Buttons\\UI-SpellbookIcon-" .. (ns.db.panelLeft and "NextPage" or "PrevPage")
+  sideButton:SetNormalTexture(arrow .. "-Up")
+  sideButton:SetPushedTexture(arrow .. "-Down")
+  sideButton:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+  sideButton:SetShown(not ns.db.panelDetached)
 end
 
 -- In the title bar, left of the close button and drawn above it, so the
@@ -490,7 +604,7 @@ end
 placeDetachButton = function()
   -- In the title bar and drawn above it (Blizzard's or ClassicUI Forever's
   -- title art would cover them otherwise): the padlock at the left end, just
-  -- past the portrait, and Guides at the right, next to the close button.
+  -- past the portrait, the side arrow next to it, and Guides at the right, next to the close button.
   local close = frame.CloseButton
   local level = (close and close:GetFrameLevel() or frame:GetFrameLevel()) + 5
   local parent = close and close:GetParent() or frame
@@ -502,13 +616,14 @@ placeDetachButton = function()
   if closeY and top then
     titleY = closeY - top
   end
-  for _, button in ipairs({ detachButton, guidesButton }) do
+  for _, button in ipairs({ detachButton, sideButton, guidesButton }) do
     button:SetParent(parent)
     button:SetFrameStrata(strata)
     button:SetFrameLevel(level)
     button:ClearAllPoints()
   end
   detachButton:SetPoint("LEFT", frame, "TOPLEFT", 60, titleY)
+  sideButton:SetPoint("LEFT", detachButton, "RIGHT", 0, 0)
   if not guidesButton then
     return
   elseif close then
@@ -528,17 +643,118 @@ local function setDetached(detached)
   placePanel()
 end
 
+-- Attached: which side of the profession window the guide is on.
+function Panel:SetSide(left)
+  ns.db.panelLeft = left and true or false
+  if frame then
+    updateDetachButton()
+    placePanel()
+  end
+end
+
+--------------------------------------------------------------------------------
+-- Attached, dragging the guide moves the profession window, and the guide with
+-- it. The window stays there until it's closed, or longer when BlizzMove looks
+-- after it: BlizzMove puts windows back where it last saw them dropped, so it's
+-- told about the new place.
+--------------------------------------------------------------------------------
+
+local HostDrag = CreateFrame("Frame")
+
+-- BlizzMove's saved position for the profession window, or nil.
+local function blizzMovePoints()
+  local aceAddon = LibStub and LibStub("AceAddon-3.0", true)
+  local blizzMove = aceAddon and aceAddon:GetAddon("BlizzMove", true)
+  local data = blizzMove and blizzMove.FrameData and blizzMove.FrameData[ProfessionsFrame]
+  if not (data and data.storage) or data.storage.disabled or not _G.BlizzMove_FakeUIParent then
+    return nil
+  end
+  blizzMove:SetupPointStorage(ProfessionsFrame)
+  return data.storage.points
+end
+
+local function canMoveHost()
+  return not (InCombatLockdown() and ProfessionsFrame:IsProtected())
+end
+
+local function applyMovedPosition()
+  local pos = HostDrag.position
+  if pos and not HostDrag.moving and ProfessionsFrame:IsShown() and canMoveHost() then
+    ProfessionsFrame:ClearAllPoints()
+    ProfessionsFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos.x, pos.y)
+  end
+end
+
+function HostDrag:Start()
+  if self.moving or not canMoveHost() then
+    return
+  end
+  self.moving = true
+  self:RegisterEvent("GLOBAL_MOUSE_UP")
+  local userPlaced = ProfessionsFrame:IsUserPlaced()
+  ProfessionsFrame:SetMovable(true)
+  ProfessionsFrame:StartMoving()
+  ProfessionsFrame:SetUserPlaced(userPlaced)  -- the game shouldn't save its place
+end
+
+function HostDrag:Stop()
+  if not self.moving then
+    return
+  end
+  self:UnregisterEvent("GLOBAL_MOUSE_UP")
+  ProfessionsFrame:StopMovingOrSizing()
+  self.moving = false
+  local left, top = ProfessionsFrame:GetLeft(), ProfessionsFrame:GetTop()
+  if not left or not top then
+    return
+  end
+  self.position = { x = left, y = top }
+  local ok, points = pcall(blizzMovePoints)
+  if ok and points then
+    local scale = ProfessionsFrame:GetScale()
+    points.dragPoints = { { anchorPoint = "TOPLEFT", relativeFrame = "BlizzMove_FakeUIParent",
+                            relativePoint = "BOTTOMLEFT", offX = left * scale, offY = top * scale } }
+    points.dragged = true
+  end
+  applyMovedPosition()
+end
+
+HostDrag:SetScript("OnEvent", function(self, _, button)
+  if button == "LeftButton" then
+    ns.SafeCall("move window", self.Stop, self)
+  end
+end)
+
+-- The game lines its windows up again whenever one opens or changes size.
+hooksecurefunc("UpdateUIPanelPositions", function()
+  if HostDrag.position then
+    ns.SafeCall("window position", applyMovedPosition)
+  end
+end)
+
+ns.OnProfessionsLoaded(function()
+  ProfessionsFrame:HookScript("OnHide", function()
+    HostDrag:Stop()
+    HostDrag.position = nil
+  end)
+end, "move window")
+
 local function createDetachControls()
   frame:SetMovable(true)
-  frame:SetClampedToScreen(true)
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", function(self)
     if ns.db.panelDetached then
       self.dragging = true
       self:StartMoving()
+    else
+      HostDrag:Start()
     end
   end)
   frame:SetScript("OnDragStop", function(self)
+    HostDrag:Stop()
+    if not self.dragging then
+      return
+    end
     self:StopMovingOrSizing()
     self.dragging = false
     if ns.db.panelDetached then
@@ -555,6 +771,21 @@ local function createDetachControls()
   detachButton.highlight:SetAllPoints()
   detachButton.highlight:SetBlendMode("ADD")
   detachButton.highlight:SetAlpha(0.5)
+
+  sideButton = CreateFrame("Button", nil, frame)
+  sideButton:SetSize(22, 22)
+  sideButton:SetScript("OnClick", function()
+    Panel:SetSide(not ns.db.panelLeft)
+    GameTooltip:Hide()
+  end)
+  sideButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(ns.db.panelLeft and "Move to the right side" or "Move to the left side")
+    GameTooltip:AddLine("Which side of the profession window the guide is attached to.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  sideButton:SetScript("OnLeave", GameTooltip_Hide)
+
   placeDetachButton()
   detachButton:SetScript("OnClick", function()
     setDetached(not ns.db.panelDetached)
@@ -567,7 +798,7 @@ local function createDetachControls()
       GameTooltip:AddLine("Puts the guide back beside the profession window.", 1, 1, 1, true)
     else
       GameTooltip:SetText("Detach from the profession window")
-      GameTooltip:AddLine("Lets you drag the guide anywhere on screen by its title bar or background. It still opens and closes with the profession window.", 1, 1, 1, true)
+      GameTooltip:AddLine("Lets you drag the guide on its own, anywhere on screen. While it's attached, dragging it moves the profession window too. It still opens and closes with the profession window.", 1, 1, 1, true)
     end
     GameTooltip:Show()
   end)
@@ -704,10 +935,24 @@ local function createList()
   inset:SetPoint("TOPLEFT", 10, -152)
   inset:SetPoint("BOTTOMRIGHT", -10, 88)
   listInset = inset
+  if inset.Bg then
+    inset.Bg:Hide()  -- grey marble
+  end
+  listArt = inset:CreateTexture(nil, "BACKGROUND", nil, -4)
+  listArt:SetPoint("TOPLEFT", 2, -2)
+  listArt:SetPoint("BOTTOMRIGHT", -2, 2)
+  setListArt(0)
+  if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(LIST_FRAME_ATLAS) then
+    -- The atlas keeps its corners' size and stretches the sides.
+    listFrame = inset:CreateTexture(nil, "BORDER")
+    listFrame:SetAtlas(LIST_FRAME_ATLAS)
+    listFrame:SetPoint("TOPLEFT", -2, 2)
+    listFrame:SetPoint("BOTTOMRIGHT", 2, -2)
+  end
 
   scrollBox = CreateFrame("Frame", nil, inset, "WowScrollBoxList")
-  scrollBox:SetPoint("TOPLEFT", 4, -4)
-  scrollBox:SetPoint("BOTTOMRIGHT", -20, 4)
+  scrollBox:SetPoint("TOPLEFT", 7, -7)  -- clear of the frame's corners
+  scrollBox:SetPoint("BOTTOMRIGHT", -22, 7)
   local scrollBar = CreateFrame("EventFrame", nil, inset, "MinimalScrollBar")
   scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 4, 0)
   scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 4, 0)
@@ -796,7 +1041,12 @@ local function createPanel()
   end
   createDetachControls()
 
-  -- Background like Blizzard's panels.
+  -- The window's own grey stone would cover the background (see setClassicLook).
+  for _, key in ipairs({ "Bg", "TopTileStreaks" }) do
+    if frame[key] then
+      frame[key]:Hide()
+    end
+  end
   panelBg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
   panelBg:SetPoint("TOPLEFT", 2, -21)
   panelBg:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -809,9 +1059,14 @@ local function createPanel()
 
   createTargetControls()
 
-  -- Mining only: switch between the gathering guide and the smelting route.
+  -- Mining: switch between the gathering guide and the smelting route.
+  -- Fishing and Cooking: switch to the guide for both together and back.
   modeButton = createButton(frame, "Smelting route", 120, function()
-    if current then
+    if current and current.skillLine ~= MINING then
+      ns.char.fishCook = not ns.char.fishCook
+      scrollBox:ScrollToBegin()
+      Panel:Refresh()
+    elseif current then
       gatherView[current.skillLine] = gatherView[current.skillLine] ~= "craft" and "craft" or nil
       Panel:Refresh()
     end
@@ -849,6 +1104,13 @@ local function createPanel()
   routeButton:SetPoint("TOPLEFT", 14, -126)
   shoppingButton = createButton(frame, "Shopping list", 96, function() mode = "shopping"; Panel:Refresh() end)
   shoppingButton:SetPoint("LEFT", routeButton, "RIGHT", 4, 0)
+  for _, button in ipairs({ routeButton, shoppingButton }) do
+    button:SetPushedTextOffset(1, -1)
+    -- The button's own scripts draw it raised again on these. After a mouse
+    -- up, wait for the click to go through first.
+    button:HookScript("OnMouseUp", function() C_Timer.After(0, updateTabs) end)
+    button:HookScript("OnShow", updateTabs)
+  end
 
   createRouteModeControl()
 

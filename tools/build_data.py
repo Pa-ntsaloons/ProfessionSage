@@ -1,7 +1,8 @@
 """Builds Data.lua for Profession Sage from the WoW Forever client's own data tables.
 
 The tables come from wago.tools (DB2 exports of the game client). Nothing here is
-copied from other addons.
+copied from other addons, except the learn levels in trainer_levels.csv (see
+build_trainers.py).
 
 Usage:  python tools/build_data.py [build] [cache_dir]
         build defaults to the WoW Forever build below; cache_dir to tools/.cache
@@ -73,8 +74,9 @@ def lua_string(text):
 
 def main():
     # Learn levels checked by hand for WoW Forever (the client data has none
-    # for trainer recipes), from learn_levels.csv.
+    # for trainer recipes), from learn_levels.csv, and those from WhatsTraining.
     confirmed = learn_data.confirmed_levels()
+    from_trainers = learn_data.trainer_levels()
     skill_lines = {r["ID"]: r for r in table("SkillLine")}
     spell_names = {r["ID"]: r["Name_lang"] for r in table("SpellName")}
 
@@ -119,7 +121,7 @@ def main():
 
     recipes = {p: [] for p in PROFESSIONS}
     seen = set()
-    skipped = 0
+    skipped = unreleased = 0
     for r in table("SkillLineAbility"):
         profession = num(r["SkillLine"])
         spell = r["Spell"]
@@ -138,19 +140,30 @@ def main():
         if spell not in created and spell not in reagents:
             skipped += 1
             continue
-        seen.add(spell)
         item, count = created.get(spell, (0, 0))
+        if item and str(item) not in sparse:
+            # What it makes isn't in this client: left over from Season of
+            # Discovery or not released, so nobody can learn it. Some are copies
+            # of real recipes (a second Long Silken Cloak, grey 35 points later).
+            unreleased += 1
+            continue
+        seen.add(spell)
         recipe_items = sorted(teaches.get(spell, []))
+        if spell in from_trainers:
+            # Some have a recipe item that was never released; the trainer is how.
+            recipe_items = [i for i in recipe_items if str(i) in sparse]
         yellow = num(r["TrivialSkillLineRankLow"])
 
         # The skill needed to learn it. MinSkillLineRank is 1 for nearly every
-        # recipe in this client, so: a level confirmed for WoW Forever
-        # (learn_levels.csv); the recipe item's required skill when there is
+        # recipe in this client, so: what its trainer or quest asks for
+        # (trainer_levels.csv); a level confirmed for WoW Forever (learn_levels.csv); the recipe item's required skill when there is
         # one; 1 for recipes you get with the profession; otherwise a cautious
         # estimate (most recipes turn yellow 5-25 points after you can learn
         # them). The addon replaces estimates with what trainers show.
         required = [num(sparse[str(i)]["RequiredSkillRank"]) for i in recipe_items if str(i) in sparse]
-        if spell in confirmed:
+        if spell in from_trainers:
+            learn, exact = from_trainers[spell], 1
+        elif spell in confirmed:
             learn, exact = confirmed[spell], 1
         elif required:
             learn, exact = max(1, min(required)), 1
@@ -166,7 +179,7 @@ def main():
             grey,                                  # turns grey
             item, count,
             reagents.get(spell, ""),
-            recipe_items[0] if recipe_items else 0,  # 0 = trainer (or learned automatically)
+            recipe_items[0] if recipe_items else 0,  # 0 = no recipe item (a trainer, a quest, or automatic)
             num(r["RaceMasks_0"]),                 # 0 = any race
             max(1, num(r["NumSkillUps"])),
             exact,                                 # 0 = learn skill is an estimate
@@ -205,7 +218,7 @@ def main():
         "}",
         "",
         "-- [skill line] = { { recipe spell, learn at, yellow at, grey at, item made, count made,",
-        '--   "reagent:qty,...", recipe item (0 = trainer), race mask (0 = all), skill-ups,',
+        '--   "reagent:qty,...", recipe item (0 = none), race mask (0 = all), skill-ups,',
         "--   learn-at is exact (1) or an estimate (0), vendor price of the recipe item }, ... }",
         "-- Green starts halfway between yellow and grey.",
         "ns.RECIPES = {",
@@ -247,7 +260,8 @@ def main():
 
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
-    print(f"wrote {os.path.normpath(OUT)}: {total} recipes, {len(vendor)} vendor reagents, skipped {skipped}")
+    print(f"wrote {os.path.normpath(OUT)}: {total} recipes, {len(vendor)} vendor reagents, skipped {skipped}, "
+          f"{unreleased} whose item isn't in the game")
     for p in PROFESSIONS:
         print(f"  {skill_lines[str(p)]['DisplayName_lang']}: {len(recipes[p])}")
 

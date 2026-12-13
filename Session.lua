@@ -323,7 +323,7 @@ local function getRow(index)
         ns.TooltipPair(GameTooltip, "Sells for", ns.Money(each) .. (source == "vendor" and " (vendor)" or " (auction)"))
         ns.TooltipPair(GameTooltip, "Worth", ns.Money(each * entry.count))
       else
-        GameTooltip:AddLine("No price known: scan the auction house with Auctionator.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("No price known: scan the auction house.", 0.6, 0.6, 0.6, true)
       end
     end
     GameTooltip:Show()

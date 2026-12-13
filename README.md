@@ -9,21 +9,27 @@ Profit on every recipe, the best route to your target skill, and where to gather
 - **Your own guides.** Save the route as a guide and change its steps, start one from scratch, or import one someone shared. Follow it instead of the planned route; share it as one line of text.
 - **Make it or buy it.** Materials you can craft yourself for less (Bolt of Woolen Cloth for a tailor) are priced and listed as their own materials. Recipes with a cooldown, like transmutes, are left out.
 - **Where to learn recipes.** Trainers with names and zones, vendors, drops and quest rewards.
+- **Waypoints.** Shift-click a vendor item, a recipe to learn, a rank step or a gathering zone for a waypoint to the closest place; right-click it to choose from a list sorted by distance. The waypoint goes away when you get there.
+- **Sort by profit.** In the profession window's Filter menu: highest or lowest profit first, inside each category.
 - **Shopping list.** Everything the route needs, minus what's in your bags and bank. Send it to Auctionator as a shopping list.
 - **Plan.** Choose how many of a recipe you want. The status shows whether everything is in your bags, some is in your bank or on other characters, or what you're short of. If you're short, an optional popup at the side of your screen lists what you still need and ticks items off as you get them.
 - **Gathering tooltips.** Herbs, ore veins and skinnable creatures show the skill they need and yours, colored for how likely a skill-up is. Off by default; turn them on in the settings or with `/sage nodes`.
 - **Gathering guide.** Herbalism, Mining, Skinning and Fishing: pick a target skill and see where to go at each skill range, what you'll find there with values, and when to train the next rank.
+- **Fish + cook.** One guide that levels Fishing and Cooking together.
+- **Built-in price scanner.** Without Auctionator or TradeSkillMaster, click Scan prices at the auction house.
 - **Farming tracker.** A small window that counts the coin and items you loot, what they're worth, your gold per hour and your skill-ups. Open it with `/sage session` or shift-click the minimap button.
 - **Settings and minimap button.** Options > AddOns > Profession Sage (or `/sage options`). The minimap button opens the guide; turn it off there or with `/sage minimap`.
 
 ## Works with (optional)
 - [Auctionator](https://www.curseforge.com/wow/addons/auctionator): auction prices and shopping lists. Recommended.
-- Questie: vendors, drops, quests and trainers for each recipe.
+- TradeSkillMaster: auction prices.
+- Questie: vendors, drops, quests and trainers for each recipe, and the locations for waypoints.
+- TomTom: waypoints also get its arrow.
 - GatherMate2: sorts gathering zones by the nodes you've found.
 - Syndicator (or Baganator): shows which of your other characters have the materials you need.
 - ClassicUI Forever: works with its classic trade skill window.
 
-Without them the addon uses vendor prices, and remembers trainers, vendors and prices as you visit them.
+Without them the addon scans auction prices itself, and remembers trainers, vendors and prices as you visit them.
 
 ## Slash commands
 - `/sage`: open or close the guide (with a profession open)
@@ -33,11 +39,13 @@ Without them the addon uses vendor prices, and remembers trainers, vendors and p
 - `/sage minimap`: show or hide the minimap button
 - `/sage nodes`: show or hide the gathering skill in herb, ore and creature tooltips
 - `/sage track` / `/sage clear`: show or stop the materials popup
+- `/sage scan`: scan auction prices with the built-in scanner (at the auction house)
+- `/sage source <auto, builtin, auctionator or tsm>`: where auction prices come from
 - `/sage session`: show or hide the farming tracker
 - `/sage errors`: list errors the addon caught (for bug reports)
 
 ## Recipe data
-Recipes, skill-up colors and materials are generated from the WoW Forever client's own data (`tools/build_data.py`). The skill needed for trainer recipes isn't in the client data, so it comes from a checked list for WoW Forever where known, and is estimated otherwise until you open that profession's trainer. The gathering guide follows the classic leveling zones.
+Recipes, skill-up colors and materials are generated from the WoW Forever client's own data (`tools/build_data.py`). Who teaches each trainer recipe, and the skill it needs, isn't in the client data; that comes from the What's Training? addon by Sveng and others (MIT License, see `Trainers.lua`), plus the trainers you visit. The gathering guide follows the classic leveling zones.
 
 ## Install
 1. Download the latest zip from CurseForge or from `releases/` in this repository.
@@ -48,12 +56,12 @@ If a client patch changes the interface version, update `## Interface:` in the .
 
 ## Usage
 - Open a profession. Profit shows next to every recipe; hover one for the breakdown.
-- Click the book button in the title bar, next to the close button, to open the leveling guide. Set a target skill and follow the route; hover any step for details, click a trainer or rank step for a waypoint.
+- Click the book button in the title bar, next to the close button, to open the leveling guide. Set a target skill and follow the route; hover any step for details, click one to show its recipe, shift-click a trainer, rank step, gathering zone or vendor item for a waypoint to the closest, or right-click it to choose from a list.
 - Under a recipe, set an amount next to **Plan** to see what you're short of. Tick the checkbox to get the materials popup.
 - Hover herbs, ore veins and skinnable creatures to see the skill they need.
 
 ## Updating the recipe data
-`python tools/build_data.py <build>` downloads the client tables for that build from wago.tools and rewrites `Data.lua`.
+`python tools/build_data.py <build>` downloads the client tables for that build from wago.tools and rewrites `Data.lua`. `python tools/build_trainers.py <AddOns folder>` rewrites `Trainers.lua` and `tools/trainer_levels.csv` from an installed WhatsTraining; run it first when that addon's data changes.
 
 ## Building a release
 1. Set `## Version:` in `ProfessionSage.toc` and add a `## <version>` section at the top of `CHANGELOG.md`.

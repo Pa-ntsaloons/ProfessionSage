@@ -8,6 +8,8 @@ local function printHelp()
   print("  /sage profit - show or hide profit next to recipes")
   print("  /sage nodes - show or hide the skill herbs, ore and skinnable creatures need in their tooltips")
   print("  /sage cut <percent> - auction house cut used for profit (now " .. ns.db.ahCut .. "%)")
+  print("  /sage scan - scan auction prices (at the auction house)")
+  print("  /sage source <auto, builtin, auctionator or tsm> - where auction prices come from")
   print("  /sage track - show the materials popup again")
   print("  /sage clear - stop tracking materials")
   print("  /sage session - show or hide the farming tracker (loot, gold per hour)")
@@ -46,6 +48,30 @@ function commands.cut(value)
   ns.db.ahCut = percent
   ns.Print(string.format("Auction house cut set to %g%%.", percent))
   ns.Fire("PRICES_CHANGED")
+end
+
+function commands.scan()
+  local ok, why = LibAHPrices:Scan()
+  ns.Print(ok and "Scanning the auction house..." or why)
+end
+
+function commands.source(value)
+  value = value and value:lower()
+  local valid = value == "auto"
+  for _, source in ipairs(ns.Prices.SOURCES) do
+    if source.key == value then
+      valid = true
+      if not source.installed() then
+        return ns.Print(source.label .. " isn't installed.")
+      end
+    end
+  end
+  if valid then
+    ns.Prices.SetSource(value)
+  elseif value then
+    return ns.Print("Usage: /sage source auto (or builtin, auctionator, tsm)")
+  end
+  ns.Print("Auction prices come from: " .. ns.Prices.Source().label .. ".")
 end
 
 function commands.track()

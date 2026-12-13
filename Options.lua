@@ -123,6 +123,97 @@ local function slider(parent, anchor, key, label, tip, low, high, onChange)
   return bar
 end
 
+-- Where auction prices come from, with what that means right now under it.
+-- Returns the text, to put the next control under.
+local function priceSource(parent, anchor)
+  local title = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  title:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
+  title:SetText("Auction prices from")
+
+  local status = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
+  status:SetWidth(520)
+  status:SetJustifyH("LEFT")
+  status:SetTextColor(0.7, 0.7, 0.7)
+  local function showStatus()
+    status:SetText("Now using: " .. ns.Prices.Source().label .. ". " .. ns.Prices.SourceText())
+  end
+
+  local choices = { { key = "auto", label = "Automatic" } }
+  for _, key in ipairs({ "builtin", "auctionator", "tsm" }) do
+    for _, source in ipairs(ns.Prices.SOURCES) do
+      if source.key == key then
+        table.insert(choices, source)
+      end
+    end
+  end
+  local function label(choice)
+    return choice.label .. ((not choice.installed or choice.installed()) and "" or " (not installed)")
+  end
+  local function choose(key)
+    ns.Prices.SetSource(key)
+    showStatus()
+  end
+  local tip = "Automatic uses Auctionator or TradeSkillMaster when you have one of them, and the built-in scanner when you don't. "
+    .. "For the built-in scanner, open the auction house and click Scan prices at the top."
+
+  local ok, dropdown = false, nil
+  if MenuUtil then
+    ok, dropdown = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+  end
+  if ok and dropdown then
+    dropdown:SetupMenu(function(_, root)
+      for _, choice in ipairs(choices) do
+        local radio = root:CreateRadio(label(choice), function() return ns.db.priceSource == choice.key end,
+          function() choose(choice.key) end)
+        if choice.installed and not choice.installed() and radio.SetEnabled then
+          radio:SetEnabled(false)
+        end
+      end
+    end)
+    table.insert(refreshers, function() dropdown:GenerateMenu() end)
+  else
+    -- No dropdowns in this client: each click picks the next one installed.
+    dropdown = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    dropdown:SetHeight(22)
+    local function current()
+      for index, choice in ipairs(choices) do
+        if choice.key == ns.db.priceSource then
+          return index
+        end
+      end
+      return 1
+    end
+    local function showChoice() dropdown:SetText(label(choices[current()])) end
+    dropdown:SetScript("OnClick", function()
+      local index = current()
+      repeat
+        index = index % #choices + 1
+      until not choices[index].installed or choices[index].installed()
+      choose(choices[index].key)
+      showChoice()
+    end)
+    table.insert(refreshers, showChoice)
+  end
+  dropdown:SetWidth(200)
+  dropdown:SetPoint("LEFT", title, "RIGHT", 14, 0)
+  dropdown:HookScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Auction prices from")
+    GameTooltip:AddLine(tip, 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  dropdown:HookScript("OnLeave", GameTooltip_Hide)
+
+  table.insert(refreshers, showStatus)
+  ns.Listen("PRICES_CHANGED", function()
+    if panel:IsVisible() then
+      showStatus()
+    end
+  end)
+  return status
+end
+
 --------------------------------------------------------------------------------
 -- The page
 --------------------------------------------------------------------------------
@@ -131,45 +222,60 @@ local function createPanel()
   panel = CreateFrame("Frame")
   panel.name = ns.TITLE
 
-  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
+  -- It all sits on a page that scrolls, for small windows.
+  local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 0, -4)
+  scroll:SetPoint("BOTTOMRIGHT", -28, 4)
+  local page = CreateFrame("Frame", nil, scroll)
+  page:SetSize(600, 750)
+  scroll:SetScrollChild(page)
+
+  local title = page:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
   title:SetPoint("TOPLEFT", 16, -16)
   title:SetText(ns.TITLE)
   local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("ProfessionSage", "Version")
     or (GetAddOnMetadata and GetAddOnMetadata("ProfessionSage", "Version"))
-  local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  local sub = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
   sub:SetText((version and ("Version " .. version .. ". ") or "") .. "These settings are shared by all your characters.")
 
-  local general = heading(panel, "General", sub)
-  local last = checkbox(panel, general, "minimapButton", "Show minimap button",
+  local general = heading(page, "General", sub)
+  local last = checkbox(page, general, "minimapButton", "Show minimap button",
     "A button on the minimap: left-click opens the leveling guide, shift-click the farming tracker, right-click these settings. Drag it to move it.",
     function() Options.UpdateMinimapButton() end)
-  last = checkbox(panel, last, "showRowProfit", "Show profit next to recipes",
+  last = checkbox(page, last, "showRowProfit", "Show profit next to recipes",
     "Each recipe in the profession window shows what one craft earns or loses.",
     function() if ns.RefreshRows then ns.RefreshRows() end end)
-  last = checkbox(panel, last, "nodeTooltips", "Show gathering skill in tooltips",
+  last = checkbox(page, last, "nodeTooltips", "Show gathering skill in tooltips",
     "Herbs, ore veins and skinnable creatures show the skill they need and yours, colored for how likely a skill-up is.")
-  last = checkbox(panel, last, "planPopup", "Open the materials popup when you're short",
+  last = checkbox(page, last, "planPopup", "Open the materials popup when you're short",
     "When you choose how many of a recipe to make and don't have everything, a small window at the side of your screen lists what you still need.")
 
-  local guide = heading(panel, "Leveling guide", last)
-  last = checkbox(panel, guide, "onlyKnown", "Only recipes I know",
+  local guide = heading(page, "Leveling guide", last)
+  last = checkbox(page, guide, "onlyKnown", "Only recipes I know",
     "Routes only use recipes you've already learned.", refreshGuide)
-  last = checkbox(panel, last, "useBags", "Count what I have",
+  last = checkbox(page, last, "useBags", "Count what I have",
     "The shopping list and costs leave out materials already in your bags and bank.", refreshGuide)
+  last = checkbox(page, last, "panelLeft", "Attach to the left side",
+    "Puts the guide on the left of the profession window instead of the right. The arrow in the guide's title bar does the same.",
+    function(on) ns.Panel:SetSide(on) end)
 
-  local prices = heading(panel, "Prices", last)
-  local cut = slider(panel, prices, "ahCut", "Auction house cut (%)",
+  local prices = heading(page, "Prices", last)
+  local source = priceSource(page, prices)
+  local sound = checkbox(page, source, "scanSound", "Play a sound when a scan finishes",
+    "For the built-in scanner, so you can look away while it runs. Turning this on plays the sound once.",
+    function(on) if on then ns.Prices.PlayScanSound() end end)
+  local cut = slider(page, sound, "ahCut", "Auction house cut (%)",
     "The share of a sale the auction house keeps, used when working out what selling something brings back.",
     0, 20, function() ns.Fire("PRICES_CHANGED") end)
 
-  local farming = heading(panel, "Farming tracker", cut, 24)
-  local farmingNote = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  local farming = heading(page, "Farming tracker", cut, 24)
+  local farmingNote = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   farmingNote:SetPoint("TOPLEFT", farming, "BOTTOMLEFT", 0, -6)
   farmingNote:SetWidth(520)
   farmingNote:SetJustifyH("LEFT")
   farmingNote:SetText("A small window that counts the coin and items you loot, what they're worth and your gold per hour. Also /sage session, or shift-click the minimap button.")
-  local farmingButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  local farmingButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
   farmingButton:SetSize(180, 22)
   farmingButton:SetPoint("TOPLEFT", farmingNote, "BOTTOMLEFT", 0, -8)
   farmingButton:SetText("Show farming tracker")

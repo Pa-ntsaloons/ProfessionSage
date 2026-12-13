@@ -1,12 +1,45 @@
 # Changelog
 
-## 2.6.0 — 2026-12-10
+## 2.6.0 — 2026-12-13
 
 ### Farming tracker
 - A new small window counts what you loot while you farm: the coin, the items and what they're worth (what they'd sell for after the auction cut, or to a vendor when that's more), the total and your **gold per hour**.
 - It lists the items you've looted most recently with how many and their value; hover one for how many per hour and the price of each. Skill-ups you get during the session are listed too.
 - Pause, resume and reset the session with its buttons. It keeps going after a reload, and time spent logged out doesn't count. Closing the window doesn't stop it, and Escape doesn't close it.
 - Open it with `/sage session` (or `/sage farm`), by shift-clicking the minimap button, or from the settings page.
+
+### Waypoints
+- **Shift-click** a vendor item, a recipe to learn, a rank step or a gathering zone in the guide to set a waypoint to the closest vendor, trainer or zone. **Right-click** it to choose from a list of them all, closest first. A normal click shows the recipe. Vendor items in the materials popup work the same way.
+- Herb and ore zones point at a real node you can gather, when Questie is installed. Skinning and fishing zones point at the middle of the zone.
+- The waypoint is removed when you talk to who it points at, or gather there. If a vendor doesn't have the item, you get a waypoint to the next closest one.
+- Vendor and node locations come from Questie. Vendors you visit are remembered, so they work without it, and what you saw a vendor sell wins over Questie's list.
+
+### Fishing and Cooking together
+- New **Fish + cook** button in the Fishing and Cooking guides: one guide that levels both, with where to fish, which fish to keep and what to cook with them.
+
+### Prices without another addon
+- Profession Sage can now scan the auction house itself. Without Auctionator or TradeSkillMaster, click **Scan prices** at the top of the auction house, or type `/sage scan`.
+- TradeSkillMaster prices are supported. Choose where prices come from in the settings or with `/sage source`.
+- Material tooltips list each way to get one (make it, vendor, auction), with the cheapest highlighted.
+
+### Recipe list
+- Sort recipes by **highest** or **lowest profit** inside each category, from the Filter menu.
+- The "Leveling route" filter is hidden for maxed professions and for those that don't level by crafting.
+
+### Leveling guide
+- Click any recipe in the guide to show it in the profession window, even if it's in a collapsed category, filtered out or not learned yet.
+- Materials you make yourself (bolts, bars) are listed right above the step that uses them.
+- Attach the guide to either side of the profession window with the arrow next to the padlock. While attached, dragging it moves the profession window too.
+- The guide now has the profession window's background, artwork and frame.
+- "Learn" steps show the current price of a recipe, not the one from when the route was planned.
+- Shorter step tooltips, without the same information twice.
+
+### Trainers
+- Every trainer recipe now has the skill it's really taught at and who teaches it, so there are no more estimates. Recipes no trainer of your faction teaches, or that need a specialization you don't have, are no longer planned as if you could train them.
+
+### Fixes
+- Item tooltips no longer show the same auction price twice, and the vendor price always shows for materials a vendor sells.
+- The fishing guide no longer lists the Expert book and Artisan quest once you've learned those ranks.
 
 ## 2.5.0 — 2026-12-09
 

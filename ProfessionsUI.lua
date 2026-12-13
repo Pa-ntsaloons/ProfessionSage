@@ -42,8 +42,22 @@ ns.Listen("DB_READY", runPending)
 -- Recipe tooltip lines
 --------------------------------------------------------------------------------
 
-function ns.AddRecipeTooltip(tooltip, recipe, crafts)
-  crafts = crafts or 1
+-- The skills where a recipe is orange, yellow, green and grey, and a reminder
+-- when there are no auction prices yet.
+function ns.AddSkillColors(tooltip, recipe)
+  local c = ns.DIFFICULTY_COLORS
+  tooltip:AddLine(string.format("%s%d|r  %s%d|r  %s%d|r  %s%d|r",
+    c.orange:GenerateHexColorMarkup(), recipe.learn,
+    c.yellow:GenerateHexColorMarkup(), recipe.yellow,
+    c.green:GenerateHexColorMarkup(), recipe.green,
+    c.grey:GenerateHexColorMarkup(), recipe.grey), 1, 1, 1)
+  if Prices.NeedsScan() then
+    tooltip:AddLine("No full auction scan yet: click Scan prices at the auction house.", 0.6, 0.6, 0.6, true)
+  end
+end
+
+-- What one craft costs, sells for and earns.
+function ns.AddRecipeTooltip(tooltip, recipe)
   ns.TooltipHeading(tooltip, ns.TITLE)
 
   local cost, missing = Prices.CraftCost(recipe)
@@ -55,10 +69,10 @@ function ns.AddRecipeTooltip(tooltip, recipe, crafts)
   end
 
   if value then
-    ns.TooltipPair(tooltip, source == "vendor" and "Sells to vendor" or "Sells on AH", ns.Money(value * crafts))
+    ns.TooltipPair(tooltip, source == "vendor" and "Sells to vendor" or "Sells on AH", ns.Money(value))
   end
   if cost then
-    ns.TooltipPair(tooltip, "Materials", ns.Money(cost * crafts))
+    ns.TooltipPair(tooltip, "Materials", ns.Money(cost))
     local fromVendor = Prices.ReagentsFrom(recipe, "vendor")
     if fromVendor then
       tooltip:AddLine("Vendor price for: " .. table.concat(fromVendor, ", "), 0.6, 0.6, 0.6, true)
@@ -69,7 +83,7 @@ function ns.AddRecipeTooltip(tooltip, recipe, crafts)
     end
   end
   if value and cost then
-    ns.TooltipPair(tooltip, "Profit", ns.Profit((value - cost) * crafts))
+    ns.TooltipPair(tooltip, "Profit", ns.Profit(value - cost))
   end
   if missing then
     local names = {}
@@ -79,15 +93,7 @@ function ns.AddRecipeTooltip(tooltip, recipe, crafts)
     tooltip:AddLine("No price for: " .. table.concat(names, ", "), 0.6, 0.6, 0.6, true)
   end
 
-  local c = ns.DIFFICULTY_COLORS
-  tooltip:AddLine(string.format("%s%d|r  %s%d|r  %s%d|r  %s%d|r",
-    c.orange:GenerateHexColorMarkup(), recipe.learn,
-    c.yellow:GenerateHexColorMarkup(), recipe.yellow,
-    c.green:GenerateHexColorMarkup(), recipe.green,
-    c.grey:GenerateHexColorMarkup(), recipe.grey), 1, 1, 1)
-  if not Prices.HasAuctionator() then
-    tooltip:AddLine("Install Auctionator for auction prices.", 0.6, 0.6, 0.6)
-  end
+  ns.AddSkillColors(tooltip, recipe)
 end
 
 --------------------------------------------------------------------------------
@@ -190,6 +196,7 @@ ns.Listen("ITEM_INFO", queueRefreshRows)
 -- says to craft, in route order, with how many of each.
 --------------------------------------------------------------------------------
 
+local MINING = 186
 local blizzardProvider  -- the list Blizzard built, to put back when the filter is off
 local applying = false
 -- Our list is built once per route and reused, so it can go back up the moment
@@ -268,6 +275,113 @@ local function buildRouteProvider()
   return provider
 end
 
+--------------------------------------------------------------------------------
+-- Sorting the recipe list by profit: a copy of Blizzard's list (so its search
+-- and filters still apply) with the recipes sorted inside each category. The
+-- categories keep Blizzard's order; recipes without a known profit go last.
+--------------------------------------------------------------------------------
+
+local sortedProvider, sortedFrom, sortedKey
+
+local function categoryKey(info)
+  return info.categoryID .. (info.unlearned and "u" or "")
+end
+
+-- The children of a list node in their new order: { node, data, rank, profit,
+-- children, index }. Only recipes have a profit, so only they move.
+local function sortedChildren(node, highFirst)
+  local children = {}
+  for index, child in ipairs(node:GetNodes()) do
+    local data = child:GetData()
+    local entry = { node = child, data = data, index = index, group = data.group or 0 }
+    if data.categoryInfo then
+      entry.rank = 1
+      entry.children = sortedChildren(child, highFirst)
+    elseif data.recipeInfo then
+      entry.rank = 3
+      local recipe = Recipes.Get(data.recipeInfo.recipeID)
+      local profit = recipe and Prices.Profit(recipe)
+      entry.profit = profit and profit.profit
+    else
+      entry.rank = data.topPadding and 2 or 4
+    end
+    table.insert(children, entry)
+  end
+  table.sort(children, function(a, b)
+    if a.group ~= b.group then
+      return a.group < b.group
+    elseif a.rank ~= b.rank then
+      return a.rank < b.rank
+    elseif a.profit ~= b.profit then
+      if not a.profit or not b.profit then
+        return a.profit ~= nil
+      elseif highFirst then
+        return a.profit > b.profit
+      end
+      return a.profit < b.profit
+    end
+    return a.index < b.index
+  end)
+  return children
+end
+
+local function buildSortedProvider()
+  local source = blizzardProvider
+  if not source or not source.GetRootNode then
+    return nil
+  end
+  local children = sortedChildren(source:GetRootNode(), ns.db.profitSort == "high")
+
+  -- Same list in the same order: keep it, so it doesn't redraw.
+  local parts = {}
+  local function describe(list)
+    for _, entry in ipairs(list) do
+      local data = entry.data
+      table.insert(parts, data.recipeInfo and data.recipeInfo.recipeID or data.categoryInfo and categoryKey(data.categoryInfo) or "-")
+      if entry.children then
+        describe(entry.children)
+      end
+    end
+  end
+  describe(children)
+  local key = table.concat(parts, ",")
+  if sortedProvider and sortedFrom == source and sortedKey == key then
+    return sortedProvider
+  end
+
+  -- Prices changed the order: keep the categories you collapsed here.
+  local collapsed
+  if sortedProvider and sortedFrom == source then
+    collapsed = {}
+    for _, node in sortedProvider:EnumerateEntireRange() do
+      local info = node:GetData().categoryInfo
+      if info then
+        collapsed[categoryKey(info)] = node:IsCollapsed() and true or false
+      end
+    end
+  end
+
+  local provider = CreateTreeDataProvider()
+  local function copy(list, parent)
+    for _, entry in ipairs(list) do
+      local node = parent:Insert(entry.data)
+      if entry.children then
+        copy(entry.children, node)
+        local closed = entry.node:IsCollapsed()
+        if collapsed then
+          closed = collapsed[categoryKey(entry.data.categoryInfo)]
+        end
+        if closed then
+          node:SetCollapsed(true)
+        end
+      end
+    end
+  end
+  copy(children, provider)
+  sortedProvider, sortedFrom, sortedKey = provider, source, key
+  return provider
+end
+
 -- rebuild: plan the route again (it may have changed); otherwise reuse the
 -- list we have unless the profession changed.
 local function applyRouteFilter(rebuild)
@@ -287,7 +401,10 @@ local function applyRouteFilter(rebuild)
   end
   if not provider then
     wipe(routeCrafts)
-    provider = blizzardProvider
+    if ns.db.profitSort ~= "" then
+      provider = (rebuild or sortedFrom ~= blizzardProvider) and buildSortedProvider() or sortedProvider
+    end
+    provider = provider or blizzardProvider
   end
   if not provider or provider == list.ScrollBox:GetDataProvider() then
     refreshRows()
@@ -313,7 +430,7 @@ ns.OnProfessionsLoaded(function()
       return
     end
     blizzardProvider = provider
-    if ns.db.routeFilter then
+    if ns.db.routeFilter or ns.db.profitSort ~= "" then
       -- Straight away, so Blizzard's list never shows.
       ns.SafeCall("route filter", applyRouteFilter, false)
     end
@@ -322,32 +439,52 @@ ns.OnProfessionsLoaded(function()
 
   if Menu and Menu.ModifyMenu then
     Menu.ModifyMenu("MENU_PROFESSIONS_FILTER", function(_, rootDescription)
-      if not ns.GetOpenProfession() then
+      local skillLine, info = ns.GetOpenProfession()
+      if not skillLine then
         return
       end
+      -- No route to show once it's maxed, or when its recipes don't level it.
+      local canLevel = (info.skillLevel or 0) < ns.MAX_SKILL and (not ns.GATHERING[skillLine] or skillLine == MINING)
       rootDescription:CreateDivider()
       rootDescription:CreateTitle(ns.TITLE)
-      local check = rootDescription:CreateCheckbox("Leveling route",
-        function() return ns.db.routeFilter end,
-        function()
-          ns.db.routeFilter = not ns.db.routeFilter
+      if canLevel then
+        local check = rootDescription:CreateCheckbox("Leveling route",
+          function() return ns.db.routeFilter end,
+          function()
+            ns.db.routeFilter = not ns.db.routeFilter
+            ns.db.profitSort = ""  -- the route has its own order
+            applyRouteFilter(true)
+          end)
+        if check.SetTooltip then
+          check:SetTooltip(function(tooltip)
+            GameTooltip_SetTitle(tooltip, "Leveling route")
+            GameTooltip_AddNormalLine(tooltip, "Show only the recipes the leveling guide uses to reach your target skill, in the order to craft them, with how many of each. Set the target and route style in the guide.")
+          end)
+        end
+      end
+      rootDescription:CreateTitle("Sort by profit")
+      for _, option in ipairs({ { "high", "Highest profit first" }, { "low", "Lowest profit first" } }) do
+        local value, label = option[1], option[2]
+        -- Checkboxes, so clicking the one that's on turns it off again.
+        rootDescription:CreateCheckbox(label, function() return ns.db.profitSort == value end, function()
+          if ns.db.profitSort == value then
+            ns.db.profitSort = ""
+          else
+            ns.db.profitSort = value
+            ns.db.routeFilter = false
+          end
           applyRouteFilter(true)
-        end)
-      if check.SetTooltip then
-        check:SetTooltip(function(tooltip)
-          GameTooltip_SetTitle(tooltip, "Leveling route")
-          GameTooltip_AddNormalLine(tooltip, "Show only the recipes the leveling guide uses to reach your target skill, in the order to craft them, with how many of each. Set the target and route style in the guide.")
         end)
       end
     end)
   end
-  if ns.db.routeFilter then
+  if ns.db.routeFilter or ns.db.profitSort ~= "" then
     queueRouteRebuild()
   end
 end, "route filter")
 
 local function onRouteInputsChanged()
-  if ns.db and ns.db.routeFilter then
+  if ns.db and (ns.db.routeFilter or ns.db.profitSort ~= "") then
     queueRouteRebuild()
   end
 end
@@ -355,6 +492,96 @@ ns.Listen("ROUTE_CHANGED", onRouteInputsChanged)
 ns.Listen("SKILL_CHANGED", onRouteInputsChanged)
 ns.Listen("KNOWN_CHANGED", onRouteInputsChanged)
 ns.Listen("PRICES_CHANGED", onRouteInputsChanged)
+ns.Listen("ITEM_INFO", function()  -- vendor prices arrive with the item
+  if ns.db and ns.db.profitSort ~= "" then
+    queueRouteRebuild()
+  end
+end)
+
+--------------------------------------------------------------------------------
+-- Showing a recipe in the profession window, from a click in the guide.
+-- C_TradeSkillUI.OpenRecipe alone isn't enough: Blizzard's window goes back to
+-- the recipe it had when the list doesn't show the new one (its category is
+-- collapsed, or the search, a filter or our route filter hides it).
+--------------------------------------------------------------------------------
+
+local PENDING_SECONDS = 5
+local pendingRecipe, pendingUntil  -- waiting for its profession to open
+
+-- Selects a recipe of the profession that's open. False when it isn't open.
+local function showInWindow(recipe)
+  local page = ProfessionsFrame and ProfessionsFrame:IsShown() and ProfessionsFrame.CraftingPage
+  if not page or ns.GetOpenProfession() ~= recipe.skillLine then
+    return false
+  end
+  local info = C_TradeSkillUI.GetRecipeInfo(recipe.spell)
+  if not info then
+    return false
+  end
+  -- Back from the professions overview to the recipes.
+  if ProfessionsFrame.BookPage and ProfessionsFrame.BookPage:IsShown() then
+    EventRegistry:TriggerEvent("Professions.ShowSelectedCraftingPage")
+  end
+
+  local list = page.RecipeList
+  -- Opens the recipe's category and scrolls to it.
+  list.ScrollBox:ScrollToElementDataByPredicate(function(node)
+    local data = node:GetData()
+    return data.recipeInfo and data.recipeInfo.recipeID == recipe.spell and not data.recipeInfo.favoritesInstance
+  end)
+  if not list:SelectRecipe({ recipeID = recipe.spell }, false) then
+    -- Hidden from the list: forget the list's selection, so the window doesn't
+    -- return to it, and show the recipe on its own.
+    list:ClearSelectedRecipe()
+  end
+  local shown = page.SchematicForm:GetRecipeInfo()
+  if not shown or shown.recipeID ~= recipe.spell then
+    page:SelectRecipe(info, true)
+  end
+  return true
+end
+
+function ns.ShowRecipe(recipe)
+  pendingRecipe = nil
+  if ns.ClassicUI and ns.ClassicUI.Active() then
+    C_TradeSkillUI.OpenRecipe(recipe.spell)
+    return
+  end
+  local ok, shown = ns.SafeCall("show recipe", showInWindow, recipe)
+  if not (ok and shown) then
+    pendingRecipe, pendingUntil = recipe, GetTime() + PENDING_SECONDS
+    C_TradeSkillUI.OpenRecipe(recipe.spell)
+  end
+end
+
+-- The recipe that makes an item in the open profession, or nil.
+function ns.RecipeMaking(item)
+  local skillLine = ns.GetOpenProfession()
+  for _, recipe in ipairs(ns.Recipes.MakersOf(item)) do
+    if recipe.skillLine == skillLine then
+      return recipe
+    end
+  end
+end
+
+-- The profession a click asked for has opened: make sure it shows the recipe.
+local showPending = ns.Debounce(function()
+  local recipe = pendingRecipe
+  if not recipe then
+    return
+  end
+  if GetTime() > pendingUntil or showInWindow(recipe) then
+    pendingRecipe = nil
+  end
+end, 0.1)
+
+local function onListUpdate()
+  if pendingRecipe then
+    showPending()
+  end
+end
+ns.On("TRADE_SKILL_SHOW", onListUpdate)
+ns.On("TRADE_SKILL_LIST_UPDATE", onListUpdate)
 
 --------------------------------------------------------------------------------
 -- "Plan" amount: how many you want to make, beyond what your bags allow.

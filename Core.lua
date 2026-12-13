@@ -182,11 +182,16 @@ end
 
 local ACCOUNT_DEFAULTS = {
   showRowProfit = true,
+  priceSource = "auto",   -- auction prices: "auto", "builtin", "auctionator" or "tsm" (Prices.lua)
+  auctionPrices = {},     -- what the built-in scanner found (LibAHPrices)
+  scanSound = false,      -- play a sound when the built-in scanner finishes
   ahCut = 5,              -- percent the auction house keeps when you sell
   onlyKnown = false,      -- leveling guide: only use recipes you already know
   routeMode = "cheap",    -- leveling guide: "cheap", "fast" or "balanced"
   useBags = true,         -- count what you already have
+  panelLeft = false,      -- the attached guide is left of the profession window, not right
   routeFilter = false,    -- recipe list: show only the leveling route, in order
+  profitSort = "",        -- recipe list: "high" or "low" sorts it by profit, "" leaves Blizzard's order
   planPopup = true,       -- Plan to make: open the materials popup when you're short
   nodeTooltips = false,   -- skill a herb, ore node or skinnable creature needs (/sage nodes)
   minimapButton = true,   -- the minimap button (Options.lua)
@@ -197,6 +202,7 @@ local ACCOUNT_DEFAULTS = {
   live = {},              -- [recipe spell] = what the game shows that differs from Data.lua
   guides = {},            -- [id] = a leveling guide you made or imported (Guides.lua)
   recipeVendors = {},     -- [recipe item] = { [vendor name] = zone }, from visits
+  vendorSpots = {},       -- [vendor name] = { map, x, y, place, faction, items = { [item] = true or "few" } }, from visits
   trainers = {},          -- [skill line] = { [trainer name] = { zone, title } }, from visits
   tracker = { point = "RIGHT", x = -60, y = 120 },
 }
@@ -204,8 +210,10 @@ local ACCOUNT_DEFAULTS = {
 local CHARACTER_DEFAULTS = {
   known = {},     -- [skill line] = { [recipe spell] = true }
   targets = {},   -- [skill line] = target skill for the leveling guide
+  waypoint = nil, -- the last waypoint set, until you get there (Sources.lua)
   shopping = nil, -- what the materials popup is tracking, if anything
   routes = {},    -- [skill line] = the route being followed (see Planner.Route)
+  fishCook = false, -- Fishing and Cooking show the combined guide (FishCook.lua)
   activeGuides = {}, -- [skill line] = id of the guide being followed instead
 }
 

@@ -106,7 +106,36 @@ local function getRow(index)
       GameTooltip:SetItemByID(self.item)
       ns.Prices.AddBuyLine(GameTooltip, self.item)
       ns.AddAltLines(GameTooltip, self.item)
+      if select(2, ns.Prices.Buy(self.item)) == "vendor" then
+        ns.Sources.AddPlaceLines(GameTooltip, ns.Sources.VendorPlaces(self.item))
+      end
+      if ns.RecipeMaking(self.item) then
+        GameTooltip:AddLine("Click to show its recipe.", 0.4, 0.8, 1)
+      end
       GameTooltip:Show()
+    end
+  end)
+  row:SetScript("OnMouseUp", function(self, button)
+    if not self.item then
+      return
+    end
+    -- As in the guide: click shows the recipe, shift-click sets a waypoint,
+    -- right-click lists the vendors.
+    local right = button == "RightButton"
+    if right or IsShiftKeyDown() then
+      if select(2, ns.Prices.Buy(self.item)) == "vendor" then
+        local places = ns.Sources.VendorPlaces(self.item)
+        if right then
+          ns.Sources.ChoosePlace(self, places)
+        else
+          ns.Sources.GoToClosest(places)
+        end
+      end
+      return
+    end
+    local recipe = ns.RecipeMaking(self.item)
+    if recipe then
+      ns.ShowRecipe(recipe)
     end
   end)
   row:SetScript("OnLeave", GameTooltip_Hide)

@@ -52,7 +52,8 @@ def check(path):
 
 def main():
     here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    files = sys.argv[1:] or sorted(glob.glob(os.path.join(here, "*.lua")))
+    files = sys.argv[1:] or sorted(glob.glob(os.path.join(here, "*.lua"))
+                                  + glob.glob(os.path.join(here, "Libs", "**", "*.lua"), recursive=True))
     bad = 0
     for path in files:
         problems = check(path)
