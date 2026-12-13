@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.8.0 — 2026-12-13
+
+### Farming tracker
+- New window in the bronze of the profession window. You can resize it, and the loot list scrolls.
+- It's see-through until you point at it, then fades back. How much and how fast is in the settings, under Farming tracker, along with a lock and the list's order.
+- Also available as an addon of its own, Farming Sage. With both installed there's one tracker, and Farming Sage runs it.
+- When a profession goes up, shows its current skill and how much it gained this session.
+- `/farm` shows or hides it, as well as `/sage session`.
+- Reset asks for confirmation first.
+- Soulbound items count at vendor price, as they can't be auctioned.
+- Your current session carries over. The window starts at its first size and place.
+
 ## 2.7.0 — 2026-12-13
 
 ### Waypoints

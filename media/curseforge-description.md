@@ -46,7 +46,9 @@ Pick a target skill and the gathering guide lays out each skill range on the way
 
 ## Farming tracker
 
-A small window that counts what you loot while you farm: coin, items and what they're worth, with your **gold per hour** and the skill-ups you get. It lists your most recent loot, pauses and resets when you want, and keeps going after a reload. Open it with `/sage session` or shift-click the minimap button.
+A small window that counts what you loot while you farm: coin, items and what they're worth, with your **gold per hour** and the skill-ups you get. It lists your most recent loot, pauses and resets when you want, and keeps going after a reload. You can resize it, and it's see-through until you point at it. Open it with `/farm` or shift-click the minimap button.
+
+It's also an addon of its own, **Farming Sage**. With both installed they share one tracker.
 
 ---
 
@@ -73,7 +75,7 @@ Without them, Profession Sage **scans auction prices itself** (click *Scan price
 - `/sage track` / `/sage clear`: show or stop the materials popup
 - `/sage scan`: scan auction prices (at the auction house)
 - `/sage source <auto, builtin, auctionator or tsm>`: where auction prices come from
-- `/sage session`: show or hide the farming tracker
+- `/farm` or `/sage session`: show or hide the farming tracker
 - `/sage errors`: list errors the addon caught
 
 ## Good to know

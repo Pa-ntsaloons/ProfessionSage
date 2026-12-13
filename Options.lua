@@ -274,7 +274,8 @@ local function createPanel()
   farmingNote:SetPoint("TOPLEFT", farming, "BOTTOMLEFT", 0, -6)
   farmingNote:SetWidth(520)
   farmingNote:SetJustifyH("LEFT")
-  farmingNote:SetText("A small window that counts the coin and items you loot, what they're worth and your gold per hour. Also /sage session, or shift-click the minimap button.")
+  farmingNote:SetText("A small window that counts the coin and items you loot, what they're worth and your gold per hour. Also /farm, or shift-click the minimap button. "
+    .. (ns.Session.IsStandalone() and "Farming Sage is installed and runs it, with its own settings." or "Its look is under Farming tracker in the list on the left."))
   local farmingButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
   farmingButton:SetSize(180, 22)
   farmingButton:SetPoint("TOPLEFT", farmingNote, "BOTTOMLEFT", 0, -8)
@@ -290,6 +291,7 @@ local function createPanel()
   if Settings and Settings.RegisterCanvasLayoutCategory then
     category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
     Settings.RegisterAddOnCategory(category)
+    ns.Session.AddSettings(category)
   elseif InterfaceOptions_AddCategory then
     InterfaceOptions_AddCategory(panel)
   end

@@ -17,7 +17,7 @@ Profit on every recipe, the best route to your target skill, and where to gather
 - **Gathering guide.** Herbalism, Mining, Skinning and Fishing: pick a target skill and see where to go at each skill range, what you'll find there with values, and when to train the next rank.
 - **Fish + cook.** One guide that levels Fishing and Cooking together.
 - **Built-in price scanner.** Without Auctionator or TradeSkillMaster, click Scan prices at the auction house.
-- **Farming tracker.** A small window that counts the coin and items you loot, what they're worth, your gold per hour and your skill-ups. Open it with `/sage session` or shift-click the minimap button.
+- **Farming tracker.** A small window that counts the coin and items you loot, what they're worth, your gold per hour and your skill-ups. Open it with `/farm` or shift-click the minimap button. Also available on its own as Farming Sage; with both installed they share one tracker.
 - **Settings and minimap button.** Options > AddOns > Profession Sage (or `/sage options`). The minimap button opens the guide; turn it off there or with `/sage minimap`.
 
 ## Works with (optional)
@@ -41,7 +41,7 @@ Without them the addon scans auction prices itself, and remembers trainers, vend
 - `/sage track` / `/sage clear`: show or stop the materials popup
 - `/sage scan`: scan auction prices with the built-in scanner (at the auction house)
 - `/sage source <auto, builtin, auctionator or tsm>`: where auction prices come from
-- `/sage session`: show or hide the farming tracker
+- `/farm` or `/sage session`: show or hide the farming tracker
 - `/sage errors`: list errors the addon caught (for bug reports)
 
 ## Recipe data
