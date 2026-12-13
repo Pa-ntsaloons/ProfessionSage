@@ -106,7 +106,11 @@ end
 
 -- Price at a vendor that always sells it, or nil.
 function Prices.Vendor(item)
-  return (ns.db and ns.db.vendorPrices[item]) or ns.VENDOR_PRICES[item]
+  local price = (ns.db and ns.db.vendorPrices[item]) or ns.VENDOR_PRICES[item]
+  if not price and ns.TOOL_PRICES[item] and ns.Sources.IsVendorSold(item) then
+    price = ns.TOOL_PRICES[item]
+  end
+  return price
 end
 
 -- Cheapest place to buy one: returns copper, "vendor" / "auction"; nil if unknown.

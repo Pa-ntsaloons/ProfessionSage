@@ -23,6 +23,16 @@ local function parseReagents(text)
   return reagents
 end
 
+-- Tools a recipe needs (a runed rod, a hammer), or nil when it needs none.
+local function parseTools(text)
+  local tools
+  for item in (text or ""):gmatch("%d+") do
+    tools = tools or {}
+    table.insert(tools, tonumber(item))
+  end
+  return tools
+end
+
 -- What the game itself shows for a recipe, where it differs from Data.lua
 -- (patches and server-side changes): materials, how many it makes, and when it
 -- turns yellow and grey. Saved account-wide in ns.db.live.
@@ -46,7 +56,7 @@ function Recipes.For(skillLine)
   list = {}
   local raceBit = playerRaceBit()
   for _, row in ipairs(ns.RECIPES[skillLine] or {}) do
-    local spell, learn, yellow, grey, item, count, mats, source, race, ups, exact, recipeCost = unpack(row)
+    local spell, learn, yellow, grey, item, count, mats, source, race, ups, exact, recipeCost, tools = unpack(row)
     if race == 0 or raceBit == 0 or bit.band(race, raceBit) ~= 0 then
       local fromTrainer = ns.db and ns.db.learnAt[spell]
       local recipe = {
@@ -63,6 +73,7 @@ function Recipes.For(skillLine)
         recipeItem = source ~= 0 and source or nil,
         recipeVendorPrice = recipeCost and recipeCost > 0 and recipeCost or nil,
         skillUps = ups or 1,
+        tools = parseTools(tools),
         -- Character level needed to learn it (from a trainer, else the data).
         level = (ns.db and ns.db.levelAt[spell]) or (ns.RECIPE_LEVELS and ns.RECIPE_LEVELS[spell]) or nil,
         cooldown = ns.RECIPE_COOLDOWNS and ns.RECIPE_COOLDOWNS[spell] or nil,
@@ -126,6 +137,18 @@ function Recipes.MakersOf(item)
     end
   end
   return makers[item] or NONE
+end
+
+-- Whether you have a tool, or a better one that works as it (bags and bank,
+-- whatever the "count what I have" setting: you only ever need one).
+-- made = { [item] = true } for tools a route has made by then.
+function Recipes.HasTool(tool, made)
+  for _, item in ipairs(ns.TOOLS[tool] or { tool }) do
+    if (made and made[item]) or (ns.GetItemCount(item, true) or 0) > 0 then
+      return true
+    end
+  end
+  return false
 end
 
 function Recipes.IsReagent(item)

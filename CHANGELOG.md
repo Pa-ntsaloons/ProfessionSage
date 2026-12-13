@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.8.1 — 2026-12-13
+
+### Leveling guide
+- Enchanting routes now plan for the **runed rods**. Right before the first enchant that needs a better rod, the guide has you learn and make it, with its materials in the shopping list and its cost in the total. A rod you already have (bags or bank), or a better one, isn't listed.
+- The same goes for tools in other professions, such as the Blacksmith Hammer, Arclight Spanner and Philosopher's Stone.
+- The cost of a rod or tool counts when choosing between recipes. Saved routes are planned again once for this.
+- Guides of your own show the rods and tools they need too.
+
 ## 2.8.0 — 2026-12-13
 
 ### Farming tracker

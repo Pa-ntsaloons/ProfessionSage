@@ -19,7 +19,8 @@ CACHE = sys.argv[2] if len(sys.argv) > 2 else learn_data.CACHE
 OUT = learn_data.DATA
 
 TABLES = ["SkillLine", "SkillLineAbility", "SpellName", "SpellEffect", "SpellReagents",
-          "ItemEffect", "ItemXItemEffect", "Item", "ItemSparse", "SpellLevels", "SpellCooldowns"]
+          "ItemEffect", "ItemXItemEffect", "Item", "ItemSparse", "SpellLevels", "SpellCooldowns",
+          "SpellTotems", "TotemCategory"]
 
 # Skill lines with recipes. Mining's smelting gives skill-ups; Herbalism,
 # Fishing and Skinning only have a few camp recipes (Fish Bowl and so on),
@@ -37,6 +38,7 @@ VENDOR_REAGENTS = [
     2324, 2325, 2604, 2605, 4340, 4341, 4342, 6260, 6261, 10290,  # bleach & dyes
     4399, 4400, 2596, 3857, 6217, 4470, 11291, 3419,        # misc crafting
     5173, 2928, 8924, 8923, 2930,                           # poison supplies
+    5956,                                                   # tools
 ]
 
 JUNK_MARKERS = ("[DNT]", "(OLD)", "OLD ", "TEST", "Test ", "[PH]", "zzOLD", "DEPRECATED")
@@ -119,6 +121,31 @@ def main():
         if level > 1:
             spell_levels[r["SpellID"]] = level
 
+    # Tools a recipe needs but doesn't use up (runed rods, a blacksmith hammer).
+    # Each tool is named by its lowest item; better ones of the same type (a
+    # Runed Silver Rod for a copper one) work too when they cover its mask.
+    categories = {num(r["ID"]): (num(r["TotemCategoryType"]), num(r["TotemCategoryMask"])) for r in table("TotemCategory")}
+    by_category = {}
+    for r in sparse.values():
+        if num(r["TotemCategoryID"]) in categories:
+            by_category.setdefault(num(r["TotemCategoryID"]), []).append(num(r["ID"]))
+    tool_items = {}  # item naming the tool -> every item that works, lowest first
+    for category, items in by_category.items():
+        kind, mask = categories[category]
+        better = [(bin(m).count("1"), num(i)) for c, (k, m) in categories.items()
+                  if c != category and k == kind and m & mask == mask for i in by_category.get(c, [])]
+        tool_items[min(items)] = sorted(items) + [i for _, i in sorted(better)]
+    tool_of = {category: min(items) for category, items in by_category.items()}
+    spell_tools = {}
+    for r in table("SpellTotems"):
+        tools = {tool_of.get(num(r[f"RequiredTotemCategoryID_{i}"])) for i in range(2)}
+        for i in range(2):
+            item = num(r[f"Totem_{i}"])
+            if str(item) in sparse:
+                tool_items.setdefault(item, [item])
+                tools.add(item)
+        spell_tools[r["SpellID"]] = sorted(t for t in tools if t)
+
     recipes = {p: [] for p in PROFESSIONS}
     seen = set()
     skipped = unreleased = 0
@@ -186,6 +213,7 @@ def main():
             # What a vendor charges for the recipe item, if a vendor sells it.
             # Only used once the addon knows a vendor does (Questie or a visit).
             min((num(sparse[str(i)]["BuyPrice"]) for i in recipe_items if str(i) in sparse), default=0),
+            ",".join(map(str, spell_tools.get(spell, []))),
         ))
 
     levels = sorted((num(spell), spell_levels[str(row[0])]) for p in PROFESSIONS for row in recipes[p]
@@ -193,6 +221,8 @@ def main():
 
     cooldowns = sorted((row[0], spell_cooldowns[str(row[0])]) for p in PROFESSIONS for row in recipes[p]
                        if str(row[0]) in spell_cooldowns)
+
+    tools = sorted({int(t) for p in PROFESSIONS for row in recipes[p] for t in row[-1].split(",") if t})
 
     vendor = []
     for item in VENDOR_REAGENTS:
@@ -219,7 +249,8 @@ def main():
         "",
         "-- [skill line] = { { recipe spell, learn at, yellow at, grey at, item made, count made,",
         '--   "reagent:qty,...", recipe item (0 = none), race mask (0 = all), skill-ups,',
-        "--   learn-at is exact (1) or an estimate (0), vendor price of the recipe item }, ... }",
+        "--   learn-at is exact (1) or an estimate (0), vendor price of the recipe item,",
+        '--   "tool,..." (see ns.TOOLS; left out when it needs none) }, ... }',
         "-- Green starts halfway between yellow and grey.",
         "ns.RECIPES = {",
     ]
@@ -229,8 +260,9 @@ def main():
         total += len(rows)
         lines.append(f"  [{p}] = {{ -- {skill_lines[str(p)]['DisplayName_lang']}, {len(rows)} recipes")
         for row in rows:
-            spell, learn, yellow, grey, item, count, mats, source, race, ups, exact, cost = row
-            lines.append(f'    {{{spell},{learn},{yellow},{grey},{item},{count},"{mats}",{source},{race},{ups},{exact},{cost}}},')
+            spell, learn, yellow, grey, item, count, mats, source, race, ups, exact, cost, needs = row
+            needs = f',"{needs}"' if needs else ""
+            lines.append(f'    {{{spell},{learn},{yellow},{grey},{item},{count},"{mats}",{source},{race},{ups},{exact},{cost}{needs}}},')
         lines.append("  },")
     lines += [
         "}",
@@ -248,6 +280,23 @@ def main():
     ]
     for spell, seconds in cooldowns:
         lines.append(f"  [{spell}] = {seconds},")
+    lines += [
+        "}",
+        "",
+        "-- [tool] = items that work as it, the plain one first",
+        "ns.TOOLS = {",
+    ]
+    for tool in tools:
+        lines.append(f"  [{tool}] = {{ {', '.join(map(str, tool_items[tool]))} }}, -- {sparse[str(tool)]['Display_lang']}")
+    lines += [
+        "}",
+        "",
+        "-- [tool item] = what a vendor charges, if one sells it",
+        "ns.TOOL_PRICES = {",
+    ]
+    for item in sorted({i for tool in tools for i in tool_items[tool]}):
+        if num(sparse[str(item)]["BuyPrice"]) > 0:
+            lines.append(f"  [{item}] = {num(sparse[str(item)]['BuyPrice'])}, -- {sparse[str(item)]['Display_lang']}")
     lines += [
         "}",
         "",

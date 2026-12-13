@@ -224,13 +224,14 @@ local function buildRouteProvider()
 
   local order, crafts = {}, {}
   for _, step in ipairs(result.steps) do
-    if step.kind == "craft" then
+    -- Making a tool for it (a runed rod) is part of the route too.
+    if step.kind == "craft" or (step.kind == "tool" and step.how == "make" and step.recipe.skillLine == skillLine) then
       local spell = step.recipe.spell
       if not crafts[spell] then
         crafts[spell] = 0
         table.insert(order, spell)
       end
-      crafts[spell] = crafts[spell] + step.crafts
+      crafts[spell] = crafts[spell] + (step.crafts or 1)
     end
   end
   if #order == 0 then

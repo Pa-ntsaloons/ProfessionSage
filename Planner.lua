@@ -22,6 +22,7 @@ Planner.MODES = {
   { key = "spend", label = "Least spent", tip = "Spends the least on materials and recipes. What you could sell the results for doesn't count, so pick this if you won't sell what you make." },
 }
 local LEARN_TRIP_CRAFTS = 8            -- a trip to a trainer or vendor, in crafts' worth of time
+local TOOL_POINTS = 50                 -- a tool's price is spread over this many points
 local BALANCED_MIN_CRAFT_VALUE = 300   -- copper; a craft's time is worth at least this
 
 local function nextCap(skill)
@@ -68,6 +69,72 @@ local function acquireCost(recipe)
 end
 Planner.AcquireCost = acquireCost
 
+-- What a tool's materials cost. One without a price (a Golden Rod nobody is
+-- selling) counts as what it takes someone to make it, or nothing, so a missing
+-- price doesn't rule out every recipe that needs the tool.
+local function toolMaterials(recipe)
+  local total = 0
+  for _, reagent in ipairs(recipe.reagents) do
+    local price = Prices.Buy(reagent.item)
+    if not price then
+      for _, maker in ipairs(Recipes.MakersOf(reagent.item)) do
+        local cost = Prices.CraftCost(maker)
+        cost = cost and cost / maker.count
+        if cost and (not price or cost < price) then
+          price = cost
+        end
+      end
+    end
+    total = total + (price or 0) * reagent.count
+  end
+  return total
+end
+
+--[[
+The cheapest way to get a tool you don't have (a runed rod, a hammer) at this
+skill. Returns {
+  item    = the item to get: the tool itself, or a better one that's cheaper
+  how     = "make" / "vendor" / "auction", "later" (your skill is too low to
+            make it) or "unpriced" (no known way to get it)
+  recipe  = what makes it, learn = price of that recipe, learnHow = see acquireCost
+  cost    = price, or its materials
+  unsure  = it, or its recipe, has no known price
+}
+]]
+local function toolOffer(tool, skillLine, skill)
+  local best, unsure, later
+  local function offer(entry)
+    if not best or entry.cost + entry.learn < best.cost + best.learn then
+      best = entry
+    end
+  end
+  for _, item in ipairs(ns.TOOLS[tool] or { tool }) do
+    for _, maker in ipairs(Recipes.MakersOf(item)) do
+      if maker.skillLine == skillLine then
+        if Recipes.Usable(maker, skill) then
+          local learn, how = acquireCost(maker)
+          local entry = { item = item, how = "make", recipe = maker, cost = toolMaterials(maker),
+                          learn = learn or 0, learnHow = how, unsure = learn == nil }
+          if learn then
+            offer(entry)
+          else
+            unsure = unsure or entry
+          end
+        else
+          later = later or maker
+        end
+      end
+    end
+    local price, source, maker = Prices.Buy(item)
+    if price then
+      offer({ item = item, how = source == "craft" and "make" or source, recipe = maker, cost = price, learn = 0,
+              learnHow = "known" })
+    end
+  end
+  return best or unsure or { item = later and later.item or tool, how = later and "later" or "unpriced", recipe = later,
+                             cost = 0, learn = 0, unsure = true }
+end
+
 --[[
 Plans the cheapest expected route from one skill level to another.
 
@@ -78,6 +145,7 @@ Returns {
   steps = list of
     { kind = "craft", recipe, from, to, crafts, cost, each, makes (materials to make first) }
     { kind = "learn", recipe, cost, how = "trainer" / "auction" }
+    { kind = "tool", item, how, recipe, cost, usedBy, unsure, makes } (see toolOffer)
     { kind = "train", at, rank, skillLine }
     { kind = "stuck", at, skillLine }
   shopping = list of { item, count } (before subtracting what you have)
@@ -86,7 +154,8 @@ Returns {
 
 At each point it picks the recipe with the lowest expected cost per skill-up
 (material cost / chance of a skill-up). A recipe that still has to be bought
-has its price spread over the points it could be used for.
+has its price spread over the points it could be used for, and so does a tool
+you don't have yet, like a runed rod.
 ]]
 function Planner.Plan(options)
   local skillLine, skill, target = options.skillLine, options.from, options.to
@@ -133,6 +202,7 @@ function Planner.Plan(options)
   end
 
   local steps, acquired = {}, {}
+  local made = {}  -- [item] = true: tools the route has made or bought so far
   local current
   local mode = options.mode or "cheap"
 
@@ -164,10 +234,31 @@ function Planner.Plan(options)
     -- Recipes with a cooldown (Transmute: Iron to Gold, an hour each) are only
     -- used when nothing else gives a skill-up here: 16 of them is 16 hours.
     local best, bestScore
-    local function consider(candidate, allowCooldown)
+    local offers = {}
+    -- The tools a recipe needs that you don't have: their cost, whether one has
+    -- no known price. nil when you can't make one at this skill.
+    local function toolCost(recipe)
+      local cost, unsure = 0, false
+      for _, tool in ipairs(recipe.tools or {}) do
+        if not Recipes.HasTool(tool, made) then
+          offers[tool] = offers[tool] or toolOffer(tool, skillLine, skill)
+          if offers[tool].how == "later" then
+            return nil
+          end
+          cost = cost + offers[tool].cost + offers[tool].learn
+          unsure = unsure or offers[tool].unsure
+        end
+      end
+      return cost, unsure
+    end
+    local function consider(candidate, allowCooldown, allowUnsure)
       local recipe = candidate.recipe
       local chance = Recipes.Chance(recipe, skill)
+      local tools, unsure
       if chance > 0 and (allowCooldown or not candidate.cooldown) then
+        tools, unsure = toolCost(recipe)
+      end
+      if tools and (allowUnsure or not unsure) then
         local gain = Recipes.Gain(recipe, skill)
         local usefulPoints = math.max(1, math.min(recipe.grey, target) - skill)
         local needsLearning = not acquired[recipe] and candidate.how ~= "known"
@@ -179,6 +270,8 @@ function Planner.Plan(options)
         if needsLearning and candidate.acquire > 0 then
           money = money + candidate.acquire / usefulPoints
         end
+        -- A tool is kept, and works for other recipes after this one.
+        money = money + tools / math.max(1, math.min(TOOL_POINTS, target - skill))
         -- Crafts per skill-up, with a trip to buy a recipe counted as time.
         -- Trainer recipes don't count a trip: you're at the trainer for each
         -- rank anyway, and scoring them like known ones keeps the route the
@@ -209,6 +302,12 @@ function Planner.Plan(options)
         consider(candidate, true)
       end
     end
+    -- Still nothing: recipes whose tool has no known price.
+    if not best then
+      for _, candidate in ipairs(candidates) do
+        consider(candidate, true, true)
+      end
+    end
 
     if not best then
       table.insert(steps, { kind = "stuck", at = skill, skillLine = skillLine })
@@ -216,6 +315,14 @@ function Planner.Plan(options)
     end
 
     local recipe = best.recipe
+    for _, tool in ipairs(recipe.tools or {}) do
+      if offers[tool] then
+        made[offers[tool].item] = true  -- Planner.Finish adds the step for it
+      end
+    end
+    if recipe.item then
+      made[recipe.item] = true
+    end
     if not acquired[recipe] then
       acquired[recipe] = true
       if best.how ~= "known" then
@@ -243,15 +350,68 @@ function Planner.Plan(options)
   return Planner.Finish(steps, skill)
 end
 
+-- Puts getting a tool (and learning to make it) right before the first recipe
+-- that needs it. Done for every route each time it's shown, from what you have
+-- now, so a tool you've made is dropped and one you sold comes back.
+local function addTools(steps)
+  local list, made, learned = {}, {}, {}
+  local function learn(step)
+    if not learned[step.recipe] then
+      learned[step.recipe] = true
+      table.insert(list, step)
+    end
+  end
+  local function get(recipe, skill, usedBy)
+    for _, tool in ipairs(recipe.tools or {}) do
+      if not Recipes.HasTool(tool, made) then
+        local offer = toolOffer(tool, usedBy.skillLine, skill)
+        made[tool], made[offer.item] = true, true
+        if offer.how == "make" then
+          get(offer.recipe, skill, usedBy)  -- a tool can need another to make
+          if offer.learnHow ~= "known" then
+            learn({ kind = "learn", recipe = offer.recipe, cost = offer.learn, how = offer.learnHow })
+          end
+        end
+        table.insert(list, { kind = "tool", item = offer.item, how = offer.how, recipe = offer.recipe, cost = offer.cost,
+                             unsure = offer.unsure, usedBy = usedBy })
+      end
+    end
+  end
+  for _, step in ipairs(steps) do
+    if step.kind == "learn" then
+      learn(step)
+    else
+      if step.kind == "craft" then
+        get(step.recipe, step.from, step.recipe)
+        if step.recipe.item then
+          made[step.recipe.item] = true
+        end
+      end
+      table.insert(list, step)
+    end
+  end
+  return list
+end
+
 -- Whole crafts, costs and the shopping list for a list of steps (crafts may be
 -- fractional, as expected counts). reached = the skill the steps get to.
 function Planner.Finish(steps, reached)
   local total, materials, resale, learning, craftCount = 0, 0, 0, 0, 0
   local needs = Planner.NewMaterials()
+  steps = addTools(steps)
   for _, step in ipairs(steps) do
     if step.kind == "learn" then
       total = total + step.cost
       learning = learning + step.cost
+    elseif step.kind == "tool" then
+      total = total + step.cost
+      materials = materials + step.cost
+      if step.how == "make" then
+        craftCount = craftCount + 1
+        step.makes = needs.Add(step.recipe, 1)
+      else
+        needs.AddItem(step.item, 1)
+      end
     elseif step.kind == "craft" then
       step.crafts = math.max(1, math.ceil(step.crafts - 0.05))
       step.each = Prices.CraftCost(step.recipe) or 0
@@ -280,7 +440,8 @@ end
 -- be followed any more, or when you ask.
 --------------------------------------------------------------------------------
 
-local SAVED_VERSION = 2  -- 2: recipes with a cooldown are avoided
+-- 2: recipes with a cooldown are avoided; 3: tools (runed rods) are planned for
+local SAVED_VERSION = 3
 
 -- Expected crafts of a recipe to go from one skill to another, or nil when it
 -- stops giving skill-ups before then.
@@ -421,6 +582,7 @@ Returns an object for adding what each step uses, in order:
   shopping = list of { item, count }, before subtracting what you have
   makes    = list of { item, recipe, count, crafts }: what to make first
   Add(recipe, crafts) -> the makes for just that step
+  AddItem(item, count): something to buy as it is
 ]]
 function Planner.NewMaterials()
   local shopping, shoppingIndex = {}, {}
@@ -468,7 +630,7 @@ function Planner.NewMaterials()
     addStepMake(item, recipe, short, crafts)
   end
 
-  local materials = { shopping = shopping, makes = makes }
+  local materials = { shopping = shopping, makes = makes, AddItem = addShopping }
   function materials.Add(recipe, crafts)
     local stepMakes, addStepMake = makeList()
     for _, reagent in ipairs(recipe.reagents) do

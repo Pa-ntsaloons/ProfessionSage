@@ -6,6 +6,7 @@ local Recipes, Prices = ns.Recipes, ns.Prices
 -- Rows of the leveling guide: one drawing function per kind of entry.
 --
 --   craft, learn, train, stuck      crafting route steps (from the Planner)
+--   tool                            a tool the recipes below it need (a runed rod)
 --   prep                            a material to make for the step below it
 --   bracket, zones, gather, note    gathering guide
 --   catch, cook                     fish + cook guide
@@ -48,6 +49,9 @@ local function craftTooltip(row, step)
     GameTooltip:AddDoubleLine(
       string.format("|T%s:0|t %s x%d", icon or ICON_UNKNOWN, name, reagent.count * step.crafts) .. Prices.BuyTag(source),
       price and ns.Money(price * reagent.count * step.crafts) or "|cff808080no price|r", 1, 1, 1, 1, 1, 1)
+  end
+  for _, tool in ipairs(recipe.tools or {}) do
+    GameTooltip:AddLine("Needs: " .. (ns.ItemLabel(tool)) .. " (not used up)", 0.7, 0.7, 0.7, true)
   end
   GameTooltip:AddLine(" ")
   ns.TooltipPair(GameTooltip, "Materials", ns.Money(step.cost))
@@ -214,6 +218,50 @@ function draw.learn(row, entry)
     tooltip:AddLine("Click to show this recipe.", 0.4, 0.8, 1)
   end)
   setClicks(row, recipe, places)
+end
+
+-- A tool the recipes below need and you don't have: make it or buy it, once.
+function draw.tool(row, entry)
+  local name, icon = ns.ItemLabel(entry.item)
+  local make = entry.how == "make"
+  local places = entry.how == "vendor" and ns.Sources.VendorPlaces(entry.item) or nil
+  row.icon:SetTexture(icon or ICON_UNKNOWN)
+  row.left:SetText(string.format("|cff66bbff%s:|r %s", make and "Make" or "Get", name))
+  if make then
+    row.right:SetText("|cffa0a0a0Tool|r  " .. ns.Money(entry.cost))
+  elseif entry.how == "later" then
+    row.right:SetText(string.format("|cffff6060at skill %d|r", entry.recipe.learn))
+  elseif entry.how == "unpriced" then
+    row.right:SetText("|cffa0a0a0No price|r")
+  else
+    row.right:SetText(string.format("|cffa0a0a0%s|r  %s", entry.how == "vendor" and "Vendor" or "AH", ns.Money(entry.cost)))
+  end
+  onHover(row, function(tooltip)
+    tooltip:SetItemByID(entry.item)
+    tooltip:AddLine(" ")
+    tooltip:AddLine(string.format("You need this to craft %s. It isn't used up, so you only need one: keep it.",
+      Recipes.Name(entry.usedBy)), 1, 1, 1, true)
+    if make then
+      tooltip:AddLine(" ")
+      for _, reagent in ipairs(entry.recipe.reagents) do
+        local reagentName, reagentIcon = ns.ItemLabel(reagent.item)
+        local price, source = Prices.Buy(reagent.item)
+        tooltip:AddDoubleLine(string.format("|T%s:0|t %s x%d", reagentIcon or ICON_UNKNOWN, reagentName, reagent.count)
+          .. Prices.BuyTag(source), price and ns.Money(price * reagent.count) or "|cff808080no price|r", 1, 1, 1, 1, 1, 1)
+      end
+    elseif entry.how == "later" then
+      tooltip:AddLine(string.format("You can make it from skill %d.", entry.recipe.learn), 1, 0.38, 0.38, true)
+    elseif entry.how == "unpriced" then
+      tooltip:AddLine("No vendor or auction price seen yet.", 0.7, 0.7, 0.7, true)
+    end
+    if places then
+      ns.Sources.AddPlaceLines(tooltip, places)
+    end
+    if entry.recipe then
+      tooltip:AddLine("Click to show this recipe.", 0.4, 0.8, 1)
+    end
+  end)
+  setClicks(row, entry.recipe, places)
 end
 
 -- Learning the next rank: from a trainer, or a book or quest for the
@@ -499,6 +547,7 @@ end
 local ROW_STYLES = {
   train = { indent = 0, band = { 1, 0.82, 0, 0.13 }, rule = { 1, 0.82, 0, 0.45 } },
   learn = { indent = 10, band = { 0.4, 0.73, 1, 0.07 } },
+  tool = { indent = 10, band = { 0.4, 0.73, 1, 0.07 } },
   make = { indent = 0, band = { 0.4, 0.73, 1, 0.07 } },
   craft = { indent = 22 },
   prep = { indent = 40 },
