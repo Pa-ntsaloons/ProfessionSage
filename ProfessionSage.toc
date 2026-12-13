@@ -3,7 +3,7 @@
 ## Notes: Profit on every recipe, the cheapest route to your target skill, and a shopping list, right inside the profession window.
 ## Category: Professions
 ## Author: Pa_nts
-## Version: 2.6.0
+## Version: 2.7.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## OptionalDeps: Auctionator, TradeSkillMaster, Questie, QuestieDB, TomTom, Syndicator, ClassicUIForever, Blizzard_Professions
 ## SavedVariables: ProfessionSageDB
