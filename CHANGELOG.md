@@ -1,9 +1,5 @@
 # Changelog
 
-## 2.9.1 — 2026-12-26
-
-- **CopperWire** is now called **Auction Sage**, and prices and shopping lists work with it under the new name. In the settings, choose **Auction Sage** under **Auction prices from**, or leave it on Automatic.
-
 ## 2.9.0 — 2026-12-26
 
 ### Making gold
@@ -14,8 +10,8 @@
 - A recipe you'd have to find or buy shows its vendor or auction price and where it drops or who sells it.
 
 ### Prices
-- **CopperWire** works as a price source: choose it under **Auction prices from** in the settings, or with `/sage source copperwire`. Automatic uses it first when it's installed, then Auctionator, then TradeSkillMaster.
-- Shopping lists go to CopperWire when it's installed, with how many you need filled in. Otherwise they go to Auctionator, as before.
+- **Auction Sage** works as a price source: choose it under **Auction prices from** in the settings, or with `/sage source auctionsage`. Automatic uses it first when it's installed, then Auctionator, then TradeSkillMaster.
+- Shopping lists go to Auction Sage when it's installed, with how many you need filled in. Otherwise they go to Auctionator, as before.
 - When the price source you use has no price for an item but a Profession Sage scan does, that price is used instead of none (the newer Natural flasks, for one). The tooltip says where it came from.
 
 ### Farming tracker
