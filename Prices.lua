@@ -24,12 +24,12 @@ local TSM_PRICE = "first(DBMinBuyout, DBMarket, DBRegionMarketAvg)"
 
 Prices.SOURCES = {
   {
-    key = "copperwire", label = "CopperWire",
+    key = "auctionsage", label = "Auction Sage",
     installed = function()
-      return CopperWireAPI ~= nil and type(CopperWireAPI.GetPrice) == "function"
+      return AuctionSageAPI ~= nil and type(AuctionSageAPI.GetPrice) == "function"
     end,
     price = function(item)
-      return CopperWireAPI.GetPrice(item)
+      return AuctionSageAPI.GetPrice(item)
     end,
   },
   {
@@ -253,9 +253,9 @@ local function auctionatorTooltipPrice(item)
   return okPrice and price or nil
 end
 
--- The auction price CopperWire adds to item tooltips, or nil.
-local function copperWireTooltipPrice(item)
-  local cw = CopperWireAPI
+-- The auction price Auction Sage adds to item tooltips, or nil.
+local function auctionSageTooltipPrice(item)
+  local cw = AuctionSageAPI
   if not (cw and cw.ShowsTooltipPrice and cw.ShowsTooltipPrice(item)) then
     return nil
   end
@@ -263,10 +263,10 @@ local function copperWireTooltipPrice(item)
 end
 
 -- The label for our auction price on an item tooltip, or nil when Auctionator
--- or CopperWire already shows that price there. When its price is a different
+-- or Auction Sage already shows that price there. When its price is a different
 -- one (we use another source), the label says where ours is from.
 function Prices.AuctionLabel(item)
-  local theirs = copperWireTooltipPrice(item) or auctionatorTooltipPrice(item)
+  local theirs = auctionSageTooltipPrice(item) or auctionatorTooltipPrice(item)
   local price, source = Prices.Auction(item)
   if theirs and theirs == price then
     return nil
@@ -464,11 +464,11 @@ end)
 -- Auctionator shopping list
 --------------------------------------------------------------------------------
 
--- Where shopping lists go: "CopperWire" when it's installed, else
+-- Where shopping lists go: "Auction Sage" when it's installed, else
 -- "Auctionator", else nil.
 function Prices.ListTarget()
-  if CopperWireAPI and type(CopperWireAPI.CreateShoppingList) == "function" then
-    return "CopperWire"
+  if AuctionSageAPI and type(AuctionSageAPI.CreateShoppingList) == "function" then
+    return "Auction Sage"
   end
   local v1 = api()
   if v1 and type(v1.CreateShoppingList) == "function" then
@@ -479,7 +479,7 @@ end
 -- items: list of { item, count }. Returns true and where it went when the
 -- list was created.
 function Prices.SendShoppingList(name, items)
-  if Prices.ListTarget() == "CopperWire" then
+  if Prices.ListTarget() == "Auction Sage" then
     local list = {}
     for _, entry in ipairs(items) do
       table.insert(list, { item = entry.item, count = entry.count })
@@ -487,14 +487,14 @@ function Prices.SendShoppingList(name, items)
     if #list == 0 then
       return false, "Nothing to buy."
     end
-    local ok, err = CopperWireAPI.CreateShoppingList(name, list)
+    local ok, err = AuctionSageAPI.CreateShoppingList(name, list)
     if not ok then
       return false, tostring(err)
     end
-    if CopperWireAPI.ShowShoppingList then
-      CopperWireAPI.ShowShoppingList(name)
+    if AuctionSageAPI.ShowShoppingList then
+      AuctionSageAPI.ShowShoppingList(name)
     end
-    return true, "CopperWire"
+    return true, "Auction Sage"
   end
   local v1 = api()
   if not v1 or type(v1.CreateShoppingList) ~= "function" then

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.1 — 2026-12-26
+
+- **CopperWire** is now called **Auction Sage**, and prices and shopping lists work with it under the new name. In the settings, choose **Auction Sage** under **Auction prices from**, or leave it on Automatic.
+
 ## 2.9.0 — 2026-12-26
 
 ### Making gold

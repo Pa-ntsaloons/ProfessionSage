@@ -26,7 +26,7 @@ Click the **book button** in the profession window's title bar, next to the clos
 - **Make it or buy it:** materials you can craft for less, like bolts of cloth, are priced as their own materials. Cooldown recipes like transmutes are left out.
 - Knows the **character level** each rank and recipe needs.
 - Counts what you'll **make back by selling** what you craft, so you see the real cost (or profit) of leveling.
-- **Shopping list** of everything the route needs, minus what's already in your bags and bank. Send it to Auctionator in one click.
+- **Shopping list** of everything the route needs, minus what's already in your bags and bank. Send it to Auction Sage or Auctionator in one click.
 
 ## Waypoints
 
@@ -54,7 +54,7 @@ It's also an addon of its own, **Farming Sage**. With both installed they share 
 
 ## Works with (all optional)
 
-- **Auctionator**: auction prices and shopping lists. Recommended.
+- **Auction Sage** or **Auctionator**: auction prices and shopping lists. Recommended.
 - **TradeSkillMaster**: auction prices.
 - **Questie**: vendors, drops, quests and trainers for each recipe, and the locations for waypoints.
 - **TomTom**: waypoints also get its arrow.
@@ -74,7 +74,7 @@ Without them, Profession Sage **scans auction prices itself** (click *Scan price
 - `/sage nodes`: show or hide the gathering skill in tooltips
 - `/sage track` / `/sage clear`: show or stop the materials popup
 - `/sage scan`: scan auction prices (at the auction house)
-- `/sage source <auto, builtin, auctionator or tsm>`: where auction prices come from
+- `/sage source <auto, builtin, auctionsage, auctionator or tsm>`: where auction prices come from
 - `/farm` or `/sage session`: show or hide the farming tracker
 - `/sage errors`: list errors the addon caught
 

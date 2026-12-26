@@ -151,7 +151,7 @@ local function priceSource(parent, anchor)
     ns.Prices.SetSource(key)
     showStatus()
   end
-  local tip = "Automatic uses CopperWire, Auctionator or TradeSkillMaster when you have one of them (in that order), and the built-in scanner when you don't. "
+  local tip = "Automatic uses Auction Sage, Auctionator or TradeSkillMaster when you have one of them (in that order), and the built-in scanner when you don't. "
     .. "For the built-in scanner, open the auction house and click Scan prices at the top."
 
   local ok, dropdown = false, nil

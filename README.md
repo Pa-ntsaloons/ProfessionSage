@@ -12,17 +12,17 @@ Profit on every recipe, the best route to your target skill, and where to gather
 - **Waypoints.** Shift-click a vendor item, a recipe to learn, a rank step or a gathering zone for a waypoint to the closest place; right-click it to choose from a list sorted by distance. The waypoint goes away when you get there.
 - **Make gold.** The guide's Profit tab lists the recipes that sell for more than they cost, best first: ones you know and ones you could learn, with where to get them. Maxed professions show it too.
 - **Sort by profit.** In the profession window's Filter menu: highest or lowest profit first, inside each category.
-- **Shopping list.** Everything the route needs, minus what's in your bags and bank. Send it to CopperWire or Auctionator as a shopping list.
+- **Shopping list.** Everything the route needs, minus what's in your bags and bank. Send it to Auction Sage or Auctionator as a shopping list.
 - **Plan.** Choose how many of a recipe you want. The status shows whether everything is in your bags, some is in your bank or on other characters, or what you're short of. If you're short, an optional popup at the side of your screen lists what you still need and ticks items off as you get them.
 - **Gathering tooltips.** Herbs, ore veins and skinnable creatures show the skill they need and yours, colored for how likely a skill-up is. Off by default; turn them on in the settings or with `/sage nodes`.
 - **Gathering guide.** Herbalism, Mining, Skinning and Fishing: pick a target skill and see where to go at each skill range, what you'll find there with values, and when to train the next rank.
 - **Fish + cook.** One guide that levels Fishing and Cooking together.
-- **Built-in price scanner.** Without CopperWire, Auctionator or TradeSkillMaster, click Scan prices at the auction house.
+- **Built-in price scanner.** Without Auction Sage, Auctionator or TradeSkillMaster, click Scan prices at the auction house.
 - **Farming tracker.** A small window that counts the coin and items you loot, what they're worth, your gold per hour and your skill-ups. Open it with `/farm` or shift-click the minimap button. Also available on its own as Farming Sage; with both installed they share one tracker.
 - **Settings and minimap button.** Options > AddOns > Profession Sage (or `/sage options`). The minimap button opens the guide; turn it off there or with `/sage minimap`.
 
 ## Works with (optional)
-- CopperWire: auction prices, and shopping lists with the amounts filled in.
+- Auction Sage: auction prices, and shopping lists with the amounts filled in.
 - [Auctionator](https://www.curseforge.com/wow/addons/auctionator): auction prices and shopping lists. Recommended.
 - TradeSkillMaster: auction prices.
 - Questie: vendors, drops, quests and trainers for each recipe, and the locations for waypoints.
@@ -42,7 +42,7 @@ Without them the addon scans auction prices itself, and remembers trainers, vend
 - `/sage nodes`: show or hide the gathering skill in herb, ore and creature tooltips
 - `/sage track` / `/sage clear`: show or stop the materials popup
 - `/sage scan`: scan auction prices with the built-in scanner (at the auction house)
-- `/sage source <auto, builtin, copperwire, auctionator or tsm>`: where auction prices come from
+- `/sage source <auto, builtin, auctionsage, auctionator or tsm>`: where auction prices come from
 - `/farm` or `/sage session`: show or hide the farming tracker
 - `/sage errors`: list errors the addon caught (for bug reports)
 

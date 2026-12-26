@@ -7,7 +7,7 @@
 -- to this file.
 --------------------------------------------------------------------------------
 
-local VERSION = 3
+local VERSION = 4
 
 local lib = _G.LibFarmTracker
 if lib and lib.version >= VERSION then
@@ -218,12 +218,12 @@ end
 
 lib.SOURCES = {
   {
-    key = "copperwire", label = "CopperWire",
+    key = "auctionsage", label = "Auction Sage",
     installed = function()
-      return CopperWireAPI ~= nil and type(CopperWireAPI.GetPrice) == "function"
+      return AuctionSageAPI ~= nil and type(AuctionSageAPI.GetPrice) == "function"
     end,
     price = function(item)
-      return CopperWireAPI.GetPrice(item)
+      return AuctionSageAPI.GetPrice(item)
     end,
   },
   {
@@ -1006,7 +1006,7 @@ function lib:AddSettings(category, prefix, open, ownPrices)
     return
   end
   dropdown("priceSource", "Auction prices from",
-    "Automatic uses CopperWire, Auctionator or TradeSkillMaster when you have one, else the Scan prices button at the auction house.",
+    "Automatic uses Auction Sage, Auctionator or TradeSkillMaster when you have one, else the Scan prices button at the auction house.",
     function()
       local choices = { { "auto", "Automatic" } }
       for _, source in ipairs(lib.SOURCES) do

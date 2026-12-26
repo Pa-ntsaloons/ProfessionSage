@@ -9,7 +9,7 @@ local function printHelp()
   print("  /sage nodes - show or hide the skill herbs, ore and skinnable creatures need in their tooltips")
   print("  /sage cut <percent> - auction house cut used for profit (now " .. ns.db.ahCut .. "%)")
   print("  /sage scan - scan auction prices (at the auction house)")
-  print("  /sage source <auto, builtin, copperwire, auctionator or tsm> - where auction prices come from")
+  print("  /sage source <auto, builtin, auctionsage, auctionator or tsm> - where auction prices come from")
   print("  /sage track - show the materials popup again")
   print("  /sage clear - stop tracking materials")
   print("  /sage session - show or hide the farming tracker (loot, gold per hour)")
@@ -69,7 +69,7 @@ function commands.source(value)
   if valid then
     ns.Prices.SetSource(value)
   elseif value then
-    return ns.Print("Usage: /sage source auto (or builtin, copperwire, auctionator, tsm)")
+    return ns.Print("Usage: /sage source auto (or builtin, auctionsage, auctionator, tsm)")
   end
   ns.Print("Auction prices come from: " .. ns.Prices.Source().label .. ".")
 end

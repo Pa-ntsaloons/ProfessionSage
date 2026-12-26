@@ -182,7 +182,7 @@ end
 
 local ACCOUNT_DEFAULTS = {
   showRowProfit = true,
-  priceSource = "auto",   -- auction prices: "auto", "builtin", "copperwire", "auctionator" or "tsm" (Prices.lua)
+  priceSource = "auto",   -- auction prices: "auto", "builtin", "auctionsage", "auctionator" or "tsm" (Prices.lua)
   auctionPrices = {},     -- what the built-in scanner found (LibAHPrices)
   scanSound = false,      -- play a sound when the built-in scanner finishes
   ahCut = 5,              -- percent the auction house keeps when you sell
