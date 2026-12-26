@@ -16,7 +16,7 @@ local TAB_GAP = 40  -- room for the profession side tabs between the frames
 local ICON_TAB = "Interface\\Icons\\INV_Misc_Book_09"
 local MINING = 186
 
-local frame, scrollBox, routeButton, shoppingButton
+local frame, scrollBox, routeButton, shoppingButton, profitButton, profitKnownCheck, profitNowCheck
 local header, skillText, targetSlider, onlyKnownCheck, useBagsCheck, replanButton, guidesButton
 local totalText, totalSub, sourceText, trackButton, auctionatorButton
 local targetLabel, targetBox, modeButton, routeModeControl
@@ -96,6 +96,7 @@ end
 local function updateTabs()
   setPressed(routeButton, mode == "route")
   setPressed(shoppingButton, mode == "shopping")
+  setPressed(profitButton, mode == "profit" or (current ~= nil and current.maxed == true))
 end
 
 function Panel:Refresh()
@@ -110,9 +111,11 @@ end
 local function setCraftingControlsShown(shown)
   for _, control in ipairs({ targetLabel, targetSlider, targetBox, onlyKnownCheck, useBagsCheck, replanButton,
                              routeButton, shoppingButton, trackButton, auctionatorButton, routeModeControl,
-                             guidesButton }) do
+                             guidesButton, profitButton }) do
     control:SetShown(shown)
   end
+  profitKnownCheck:Hide()
+  profitNowCheck:Hide()
 end
 
 -- Shows the target controls set to this profession's target, and returns it.
@@ -227,6 +230,67 @@ local function planRoutes(skillLine, skill, maxRank, target)
   return result or compare.cheap, compare
 end
 
+--------------------------------------------------------------------------------
+-- Profit: recipes of this profession that make money, known or not, with where
+-- to learn the ones you don't know. For maxed professions it's all there is.
+--------------------------------------------------------------------------------
+
+local function profitEntries(skillLine, skill)
+  local Recipes = ns.Recipes
+  local entries = {}
+  for _, recipe in ipairs(Recipes.For(skillLine)) do
+    local known = Recipes.IsKnown(recipe)
+    local profit = (known or not ns.db.profitKnown) and Prices.Profit(recipe)
+    -- Recipes for a specialization you don't have can't be learned.
+    if profit and profit.profit > 0 and (known or not ns.Sources.MissingSpec(recipe)) then
+      local learnCost, how = Planner.AcquireCost(recipe)
+      local canNow = known or Recipes.Usable(recipe, skill)
+      if canNow or not ns.db.profitNow then
+        table.insert(entries, { kind = "profit", recipe = recipe, profit = profit, known = known, how = how,
+                                learnCost = learnCost, canNow = canNow, skill = skill })
+      end
+    end
+  end
+  table.sort(entries, function(a, b)
+    if a.profit.profit ~= b.profit.profit then
+      return a.profit.profit > b.profit.profit
+    end
+    return a.recipe.spell < b.recipe.spell
+  end)
+  return entries
+end
+
+function Panel:ShowProfit(skillLine, skill, maxRank, maxed)
+  for _, control in ipairs({ targetLabel, targetSlider, targetBox, onlyKnownCheck, useBagsCheck, replanButton,
+                             routeModeControl, trackButton, auctionatorButton }) do
+    control:Hide()
+  end
+  profitKnownCheck:Show()
+  profitNowCheck:Show()
+  profitButton:Show()
+  routeButton:SetShown(not maxed)
+  shoppingButton:SetShown(not maxed)
+  current = { skillLine = skillLine, skill = skill, maxRank = maxRank, maxed = maxed }
+
+  local entries = profitEntries(skillLine, skill)
+  local known = 0
+  for _, entry in ipairs(entries) do
+    known = known + (entry.known and 1 or 0)
+  end
+  scrollBox:SetDataProvider(CreateDataProvider(entries), ScrollBoxConstants.RetainScrollPosition)
+  local main
+  if #entries == 0 then
+    main = "|cff909090No recipe makes a profit at today's prices.|r"
+  else
+    main = string.format("%d recipe%s make%s a profit (%d you know)", #entries, #entries == 1 and "" or "s",
+      #entries == 1 and "s" or "", known)
+  end
+  setTotals((maxed and "|cff40c040Maxed out.|r " or "") .. main,
+    "Per craft, after the AH cut. Check how many sell before making lots.")
+  sourceText:SetText(Prices.SourceText())
+  updateTabs()
+end
+
 local function showRouteTotals(result, target)
   if #result.steps == 0 then
     setTotals("|cff909090Nothing to plan.|r", "")
@@ -301,12 +365,8 @@ function Panel:RefreshNow()
     return
   end
 
-  if skill >= ns.MAX_SKILL then
-    current = { skillLine = skillLine, skill = skill }
-    scrollBox:SetDataProvider(CreateDataProvider({}))
-    setTotals("|cff40c040Maxed out. Well done!|r", "")
-    targetSlider:Hide()
-    targetBox:Hide()
+  if mode == "profit" or skill >= ns.MAX_SKILL then
+    self:ShowProfit(skillLine, skill, maxRank, skill >= ns.MAX_SKILL)
     return
   end
 
@@ -352,7 +412,9 @@ function Panel:RefreshNow()
   showRouteTotals(result, target)
 
   sourceText:SetText(Prices.SourceText())
-  auctionatorButton:SetEnabled(Prices.HasAuctionator())
+  local listTarget = Prices.ListTarget()
+  auctionatorButton:SetText("Send to " .. (listTarget or "Auctionator"))
+  auctionatorButton:SetEnabled(listTarget ~= nil)
   updateTabs()
   -- Target, route style or options may have changed: the recipe list's
   -- "Leveling route" filter follows the guide.
@@ -876,7 +938,7 @@ local function createRouteModeControl()
     okDropdown, dropdown = pcall(CreateFrame, "DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
   end
   if okDropdown and dropdown then
-    dropdown:SetWidth(112)
+    dropdown:SetWidth(100)
     dropdown:SetupMenu(function(_, root)
       for _, option in ipairs(Planner.MODES) do
         local radio = root:CreateRadio(option.label,
@@ -892,7 +954,7 @@ local function createRouteModeControl()
     end)
     routeModeControl = dropdown
   else
-    routeModeControl = createButton(frame, modeLabel(ns.db.routeMode), 112, function(self)
+    routeModeControl = createButton(frame, modeLabel(ns.db.routeMode), 100, function(self)
       local index = 1
       for i, option in ipairs(Planner.MODES) do
         if option.key == (ns.db.routeMode or "cheap") then
@@ -1005,8 +1067,8 @@ local function createFooter()
     if not current or not current.result then
       return
     end
-    local ok, err = Prices.SendShoppingList(ns.TITLE, missingShopping(current.result))
-    ns.Print(ok and ("Shopping list \"" .. ns.TITLE .. "\" created in Auctionator.") or err)
+    local ok, where = Prices.SendShoppingList(ns.TITLE, missingShopping(current.result))
+    ns.Print(ok and ("Shopping list \"" .. ns.TITLE .. "\" created in " .. where .. ".") or where)
   end)
   auctionatorButton:SetPoint("BOTTOMRIGHT", -12, 20)
 
@@ -1100,11 +1162,32 @@ local function createPanel()
     function() return ns.db.useBags end, function(v) ns.db.useBags = v end)
   useBagsCheck:SetPoint("TOPLEFT", 186, -96)
 
-  routeButton = createButton(frame, "Route", 76, function() mode = "route"; Panel:Refresh() end)
+  -- In place of the two above while the profit list shows.
+  profitKnownCheck = createCheck(frame, "Only recipes I know",
+    "List only recipes you already know. Off: also recipes from trainers, vendors, drops and the auction house, with where to get them.",
+    function() return ns.db.profitKnown end, function(v) ns.db.profitKnown = v end)
+  profitKnownCheck:SetPoint("TOPLEFT", 12, -96)
+  profitNowCheck = createCheck(frame, "Only what I can learn now",
+    "Leave out recipes that need more skill or a higher character level than you have.",
+    function() return ns.db.profitNow end, function(v) ns.db.profitNow = v end)
+  profitNowCheck:SetPoint("TOPLEFT", 186, -96)
+  profitKnownCheck:Hide()
+  profitNowCheck:Hide()
+
+  routeButton = createButton(frame, "Route", 54, function() mode = "route"; Panel:Refresh() end)
   routeButton:SetPoint("TOPLEFT", 14, -126)
-  shoppingButton = createButton(frame, "Shopping list", 96, function() mode = "shopping"; Panel:Refresh() end)
+  shoppingButton = createButton(frame, "Shopping", 72, function() mode = "shopping"; Panel:Refresh() end)
   shoppingButton:SetPoint("LEFT", routeButton, "RIGHT", 4, 0)
-  for _, button in ipairs({ routeButton, shoppingButton }) do
+  profitButton = createButton(frame, "Profit", 56, function() mode = "profit"; Panel:Refresh() end)
+  profitButton:SetPoint("LEFT", shoppingButton, "RIGHT", 4, 0)
+  profitButton:HookScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Make gold")
+    GameTooltip:AddLine("Recipes that sell for more than their materials cost, best first: the ones you know and the ones you could learn, with where to get them.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  profitButton:HookScript("OnLeave", GameTooltip_Hide)
+  for _, button in ipairs({ routeButton, shoppingButton, profitButton }) do
     button:SetPushedTextOffset(1, -1)
     -- The button's own scripts draw it raised again on these. After a mouse
     -- up, wait for the click to go through first.

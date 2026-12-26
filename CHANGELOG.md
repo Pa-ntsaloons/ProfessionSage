@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.9.0 — 2026-12-26
+
+### Making gold
+- New **Profit** tab in the guide: the recipes of the open profession that sell for more than their materials cost, most profit first. It lists the ones you know and the ones you could learn, with where to get them (trainer, vendor, drop, auction house) and when a recipe you buy pays for itself.
+- Shift-click a recipe you don't know for a waypoint to its trainer or vendor, or right-click to choose one. A normal click shows the recipe.
+- Filter it to **Only recipes I know** or **Only what I can learn now**.
+- Maxed professions show this list instead of only "Maxed out".
+- A recipe you'd have to find or buy shows its vendor or auction price and where it drops or who sells it.
+
+### Prices
+- **CopperWire** works as a price source: choose it under **Auction prices from** in the settings, or with `/sage source copperwire`. Automatic uses it first when it's installed, then Auctionator, then TradeSkillMaster.
+- Shopping lists go to CopperWire when it's installed, with how many you need filled in. Otherwise they go to Auctionator, as before.
+- When the price source you use has no price for an item but a Profession Sage scan does, that price is used instead of none (the newer Natural flasks, for one). The tooltip says where it came from.
+
+### Farming tracker
+- The session pauses when you go AFK and resumes when you're back. A session you paused yourself stays paused. Turn it off with **Pause while away** in the settings, under Farming tracker.
+
 ## 2.8.1 — 2026-12-13
 
 ### Leveling guide

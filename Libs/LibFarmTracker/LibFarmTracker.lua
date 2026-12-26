@@ -7,7 +7,7 @@
 -- to this file.
 --------------------------------------------------------------------------------
 
-local VERSION = 1
+local VERSION = 3
 
 local lib = _G.LibFarmTracker
 if lib and lib.version >= VERSION then
@@ -30,6 +30,7 @@ local DEFAULTS = {
   hoverSolid = true,     -- solid while the mouse is over it
   fadeDelay = 3,         -- seconds before it fades back
   locked = false,        -- can't be moved or resized
+  pauseAway = true,      -- pauses while you're marked as away (AFK)
   sort = "recent",       -- the list: "recent" or "value" first
   priceSource = "auto",  -- a key of SOURCES, or "auto"
   ahCut = 5,             -- percent the auction house keeps
@@ -40,11 +41,11 @@ local LINE = 17
 local MIN_SECONDS = 60   -- no gold per hour before this: too jumpy to mean anything
 
 local window
-local refresh
+local refresh, checkAway
 
 --------------------------------------------------------------------------------
 -- Saved data. Every addon passes its own tables, and the newest is used:
---   session  = { elapsed, startedAt, running, coin, shown, updated,
+--   session  = { elapsed, startedAt, running, away (paused as you're AFK), coin, shown, updated,
 --                items = { [item] = { count, last, link } },
 --                skills = { [name] = { from, to } } }   (per character)
 --   settings = DEFAULTS plus place = { x, y, width, height }, updated
@@ -61,6 +62,7 @@ local function validSession(s)
   s.items = type(s.items) == "table" and s.items or {}
   s.skills = type(s.skills) == "table" and s.skills or {}
   s.running = s.running and true or false
+  s.away = not s.running and s.away == true or nil
   s.startedAt = s.running and time() or nil  -- the time logged out doesn't count
   return s
 end
@@ -109,6 +111,7 @@ function lib:Register(account, character)
     -- Wait for the other addons to register.
     C_Timer.After(0, function()
       lib:UpdateSource()
+      checkAway()
       if lib.session.shown then
         lib:Show()
       end
@@ -132,6 +135,7 @@ end
 
 function lib:Start()
   local s = self.session
+  s.away = nil
   if not s.running then
     s.running = true
     s.startedAt = time()
@@ -142,6 +146,7 @@ end
 
 function lib:Pause()
   local s = self.session
+  s.away = nil
   if s.running then
     s.elapsed = self:Elapsed()
     s.startedAt = nil
@@ -149,6 +154,23 @@ function lib:Pause()
     touch(s)
   end
   self:Refresh()
+end
+
+-- Pauses when you go AFK and carries on when you're back. A session you paused
+-- yourself stays paused.
+checkAway = function()
+  local s = lib.session
+  local away = UnitIsAFK("player")
+  if issecretvalue and issecretvalue(away) then
+    return
+  end
+  if away and s.running and lib.settings.pauseAway then
+    lib:Pause()
+    s.away = true
+    lib:Refresh()
+  elseif not away and s.away then
+    lib:Start()
+  end
 end
 
 -- Clears everything counted; keeps running if it was.
@@ -195,6 +217,15 @@ local function auctionator()
 end
 
 lib.SOURCES = {
+  {
+    key = "copperwire", label = "CopperWire",
+    installed = function()
+      return CopperWireAPI ~= nil and type(CopperWireAPI.GetPrice) == "function"
+    end,
+    price = function(item)
+      return CopperWireAPI.GetPrice(item)
+    end,
+  },
   {
     key = "auctionator", label = "Auctionator",
     installed = function()
@@ -251,17 +282,39 @@ function lib:UpdateSource()
   refresh()
 end
 
+local function priceFrom(source, item, link)
+  local ok, price = pcall(source.price, item, link)
+  if ok and type(price) == "number" and price > 0 then
+    return price
+  end
+end
+
+-- Auction price from the source in use, else the next one that has a price
+-- (Auctionator may never have seen an item that a scan of our own did).
+function lib:AuctionPrice(item, link)
+  local main = self:Source()
+  local price = priceFrom(main, item, link)
+  if price then
+    return price
+  end
+  for _, source in ipairs(self.SOURCES) do
+    if source ~= main and source.installed() then
+      price = priceFrom(source, item, link)
+      if price then
+        return price
+      end
+    end
+  end
+end
+
 -- What one sells for: copper and "auction" (after the cut) or "vendor", the
 -- better of the two. nil and "unsellable" when nobody takes it, nil when unknown.
 function lib:Sell(item, link)
   local vendor, _, _, bind = select(11, getItemInfo(link or item))
   local soulbound = bind == 1 or bind == 4  -- on pickup, or a quest item
-  local auction
-  if not soulbound then
-    local ok, price = pcall(self:Source().price, item, link)
-    if ok and type(price) == "number" and price > 0 then
-      auction = price * (1 - self.settings.ahCut / 100)
-    end
+  local auction = not soulbound and self:AuctionPrice(item, link)
+  if auction then
+    auction = auction * (1 - self.settings.ahCut / 100)
   end
   if vendor and vendor > 0 and (not auction or vendor > auction) then
     return vendor, "vendor"
@@ -404,13 +457,16 @@ local function onEvent(_, event, first, second)
   elseif event == "PLAYER_LOGOUT" then
     s.elapsed = lib:Elapsed()
     s.startedAt = nil
+  elseif event == "PLAYER_FLAGS_CHANGED" then  -- first: the unit
+    checkAway()
   elseif event == "SKILL_LINES_CHANGED" then
     refresh()
   elseif event == "GET_ITEM_INFO_RECEIVED" then  -- first: item, second: whether it worked
     if second and s.items[first] then
       refresh()
     end
-  elseif s.running and not (issecretvalue and issecretvalue(first)) and type(first) == "string" then
+  -- What you still get while away (a roll you won) counts; only the clock stops.
+  elseif (s.running or s.away) and not (issecretvalue and issecretvalue(first)) and type(first) == "string" then
     if readers[event](first) then
       touch(s)
       refresh()
@@ -424,6 +480,7 @@ for event in pairs(readers) do
 end
 lib.frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 lib.frame:RegisterEvent("PLAYER_LOGOUT")
+lib.frame:RegisterUnitEvent("PLAYER_FLAGS_CHANGED", "player")
 lib.frame:RegisterEvent("SKILL_LINES_CHANGED")
 lib.frame:SetScript("OnEvent", onEvent)
 
@@ -668,8 +725,8 @@ function lib:Refresh()
   end
   local s = self.session
   local paused = not s.running and self:Elapsed() > 0
-  window:SetTitle((self.standalone or "Farming tracker") .. (paused and " |cffa0a0a0(paused)|r" or ""))
-  startButton:SetText(s.running and "Pause" or paused and "Resume" or "Start")
+  window:SetTitle((self.standalone or "Farming tracker") .. (s.away and " |cffa0a0a0(away)|r" or paused and " |cffa0a0a0(paused)|r" or ""))
+  startButton:SetText(s.running and "Pause" or (paused or s.away) and "Resume" or "Start")
 
   looted.coin, looted.value, looted.count, looted.unpriced = self:Totals()
   cells.coin.value:SetText(money(looted.coin))
@@ -736,7 +793,7 @@ local function createWindow()
     perHour = createCell("Gold per hour",
       "Coin and items together, for the time the session has been running. Shown after the first minute.",
       "GameFontNormal", "GameFontHighlightLarge"),
-    time = createCell("Time", "How long you've been farming. Time paused or logged out doesn't count."),
+    time = createCell("Time", "How long you've been farming. Time paused, away (AFK) or logged out doesn't count."),
     total = createCell("Total", "Coin and items together."),
     coin = createCell("Coin", "Money you looted."),
     items = createCell("Items", itemsTip),
@@ -941,6 +998,7 @@ function lib:AddSettings(category, prefix, open, ownPrices)
   checkbox("hoverSolid", "Solid on mouse-over", "The window turns solid while you point at it, then fades back.")
   slider("fadeDelay", "Fade back after", "How long it stays solid after the mouse leaves.", 0, 15, 1, " s")
   checkbox("locked", "Lock the window", "It can't be moved or resized.")
+  checkbox("pauseAway", "Pause while away", "Pauses the session when you go AFK and resumes it when you're back.")
   dropdown("sort", "List order", "What the loot list shows first.", function()
     return { { "recent", "Looted recently" }, { "value", "Most valuable" } }
   end)
@@ -948,7 +1006,7 @@ function lib:AddSettings(category, prefix, open, ownPrices)
     return
   end
   dropdown("priceSource", "Auction prices from",
-    "Automatic uses Auctionator or TradeSkillMaster when you have one, else the Scan prices button at the auction house.",
+    "Automatic uses CopperWire, Auctionator or TradeSkillMaster when you have one, else the Scan prices button at the auction house.",
     function()
       local choices = { { "auto", "Automatic" } }
       for _, source in ipairs(lib.SOURCES) do

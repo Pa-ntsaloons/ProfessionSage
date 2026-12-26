@@ -182,13 +182,15 @@ end
 
 local ACCOUNT_DEFAULTS = {
   showRowProfit = true,
-  priceSource = "auto",   -- auction prices: "auto", "builtin", "auctionator" or "tsm" (Prices.lua)
+  priceSource = "auto",   -- auction prices: "auto", "builtin", "copperwire", "auctionator" or "tsm" (Prices.lua)
   auctionPrices = {},     -- what the built-in scanner found (LibAHPrices)
   scanSound = false,      -- play a sound when the built-in scanner finishes
   ahCut = 5,              -- percent the auction house keeps when you sell
   onlyKnown = false,      -- leveling guide: only use recipes you already know
   routeMode = "cheap",    -- leveling guide: "cheap", "fast" or "balanced"
   useBags = true,         -- count what you already have
+  profitKnown = false,    -- profit list: only recipes you know
+  profitNow = false,      -- profit list: only recipes you can learn at your skill and level
   panelLeft = false,      -- the attached guide is left of the profession window, not right
   routeFilter = false,    -- recipe list: show only the leveling route, in order
   profitSort = "",        -- recipe list: "high" or "low" sorts it by profit, "" leaves Blizzard's order

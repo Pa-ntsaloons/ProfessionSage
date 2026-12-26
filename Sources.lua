@@ -173,10 +173,11 @@ local function place(entry)
   return entry.name
 end
 
--- Adds "where to get it" lines to a tooltip.
-function Sources.AddTooltip(tooltip, item)
+-- Adds "where to get it" lines to a tooltip. noAuction: the caller shows the
+-- auction price itself; heading: in place of "Where to get it".
+function Sources.AddTooltip(tooltip, item, noAuction, heading)
   local s = Sources.Get(item)
-  ns.TooltipHeading(tooltip, "Where to get it")
+  ns.TooltipHeading(tooltip, heading or "Where to get it")
   local any = false
 
   for index, vendor in ipairs(s.vendors) do
@@ -210,7 +211,7 @@ function Sources.AddTooltip(tooltip, item)
     any = true
   end
 
-  local auction = ns.Prices.Auction(item)
+  local auction = not noAuction and ns.Prices.Auction(item)
   if auction then
     tooltip:AddLine("On the auction house for " .. ns.Money(auction), 1, 1, 1)
     any = true

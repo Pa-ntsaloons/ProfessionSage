@@ -62,13 +62,13 @@ footer:SetJustifyH("LEFT")
 local sendButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 sendButton:SetSize(84, 20)
 sendButton:SetPoint("BOTTOMRIGHT", -8, 6)
-sendButton:SetText("Auctionator")
+sendButton:SetText("Shopping list")
 sendButton:SetScript("OnClick", function()
   Tracker:SendToAuctionator()
 end)
 sendButton:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-  GameTooltip:SetText("Send to Auctionator")
+  GameTooltip:SetText("Send to " .. (ns.Prices.ListTarget() or "Auctionator"))
   GameTooltip:AddLine("Creates a \"Profession Sage\" shopping list with what you still need.", 1, 1, 1, true)
   GameTooltip:Show()
 end)
@@ -214,7 +214,7 @@ function Tracker:Refresh()
     end
   end
   footer:SetText("Cost: " .. ns.Money(cost) .. (unpriced and " |cff808080+?|r" or ""))
-  sendButton:SetShown(ns.Prices.HasAuctionator())
+  sendButton:SetShown(ns.Prices.ListTarget() ~= nil)
   frame:SetHeight(40 + #missing * ROW_HEIGHT + 30)
   frame:Show()
 end
@@ -241,11 +241,11 @@ function Tracker:SendToAuctionator()
   for _, entry in ipairs(self:Missing()) do
     table.insert(list, { item = entry.item, count = entry.missing })
   end
-  local ok, err = ns.Prices.SendShoppingList(ns.TITLE, list)
+  local ok, where = ns.Prices.SendShoppingList(ns.TITLE, list)
   if ok then
-    ns.Print("Shopping list \"" .. ns.TITLE .. "\" created in Auctionator.")
+    ns.Print("Shopping list \"" .. ns.TITLE .. "\" created in " .. where .. ".")
   else
-    ns.Print(err)
+    ns.Print(where)
   end
 end
 

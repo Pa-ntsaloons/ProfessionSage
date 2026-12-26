@@ -139,13 +139,10 @@ local function priceSource(parent, anchor)
     status:SetText("Now using: " .. ns.Prices.Source().label .. ". " .. ns.Prices.SourceText())
   end
 
+  -- Every source there is, our own scanner first.
   local choices = { { key = "auto", label = "Automatic" } }
-  for _, key in ipairs({ "builtin", "auctionator", "tsm" }) do
-    for _, source in ipairs(ns.Prices.SOURCES) do
-      if source.key == key then
-        table.insert(choices, source)
-      end
-    end
+  for _, source in ipairs(ns.Prices.SOURCES) do
+    table.insert(choices, source.key == "builtin" and 2 or #choices + 1, source)
   end
   local function label(choice)
     return choice.label .. ((not choice.installed or choice.installed()) and "" or " (not installed)")
@@ -154,7 +151,7 @@ local function priceSource(parent, anchor)
     ns.Prices.SetSource(key)
     showStatus()
   end
-  local tip = "Automatic uses Auctionator or TradeSkillMaster when you have one of them, and the built-in scanner when you don't. "
+  local tip = "Automatic uses CopperWire, Auctionator or TradeSkillMaster when you have one of them (in that order), and the built-in scanner when you don't. "
     .. "For the built-in scanner, open the auction house and click Scan prices at the top."
 
   local ok, dropdown = false, nil

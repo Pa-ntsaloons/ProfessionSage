@@ -24,6 +24,15 @@ local TSM_PRICE = "first(DBMinBuyout, DBMarket, DBRegionMarketAvg)"
 
 Prices.SOURCES = {
   {
+    key = "copperwire", label = "CopperWire",
+    installed = function()
+      return CopperWireAPI ~= nil and type(CopperWireAPI.GetPrice) == "function"
+    end,
+    price = function(item)
+      return CopperWireAPI.GetPrice(item)
+    end,
+  },
+  {
     key = "auctionator", label = "Auctionator",
     installed = Prices.HasAuctionator,
     price = function(item)
@@ -93,14 +102,32 @@ function Prices.SetSource(key)
   Prices.UpdateSource()
 end
 
--- Lowest auction price, or nil.
+local function priceFrom(source, item)
+  local ok, price = pcall(source.price, item)
+  if ok and type(price) == "number" and price > 0 then
+    return price
+  end
+end
+
+-- Lowest auction price and the source it's from, or nil. When the source in
+-- use has no price (Auctionator never saw an item that our own scan did), the
+-- next one that has.
 function Prices.Auction(item)
   if not item then
     return nil
   end
-  local ok, price = pcall(Prices.Source().price, item)
-  if ok and type(price) == "number" and price > 0 then
-    return price
+  local main = Prices.Source()
+  local price = priceFrom(main, item)
+  if price then
+    return price, main
+  end
+  for _, source in ipairs(Prices.SOURCES) do
+    if source ~= main and source.installed() then
+      price = priceFrom(source, item)
+      if price then
+        return price, source
+      end
+    end
   end
 end
 
@@ -226,16 +253,27 @@ local function auctionatorTooltipPrice(item)
   return okPrice and price or nil
 end
 
--- The label for our auction price on an item tooltip, or nil when Auctionator
--- already shows that price there. When its price is a different one (we use
--- another source), the label says where ours is from.
-function Prices.AuctionLabel(item)
-  local theirs = auctionatorTooltipPrice(item)
-  if not theirs then
-    return "Auction price"
-  elseif theirs ~= Prices.Auction(item) then
-    return string.format("Auction price (%s)", Prices.Source().label)
+-- The auction price CopperWire adds to item tooltips, or nil.
+local function copperWireTooltipPrice(item)
+  local cw = CopperWireAPI
+  if not (cw and cw.ShowsTooltipPrice and cw.ShowsTooltipPrice(item)) then
+    return nil
   end
+  return cw.GetPrice(item)
+end
+
+-- The label for our auction price on an item tooltip, or nil when Auctionator
+-- or CopperWire already shows that price there. When its price is a different
+-- one (we use another source), the label says where ours is from.
+function Prices.AuctionLabel(item)
+  local theirs = copperWireTooltipPrice(item) or auctionatorTooltipPrice(item)
+  local price, source = Prices.Auction(item)
+  if theirs and theirs == price then
+    return nil
+  elseif theirs or (source and source ~= Prices.Source()) then
+    return string.format("Auction price (%s)", (source or Prices.Source()).label)
+  end
+  return "Auction price"
 end
 
 -- Adds what getting one costs, for each way that's known: making it, a vendor
@@ -410,7 +448,8 @@ ns.Listen("LOGIN", function()
     elseif event == "failed" then
       ns.Print("auction scan didn't finish. " .. detail)
     end
-    if (event == "prices" or event == "done") and Prices.Source().key == "builtin" then
+    -- Our scan fills in for items the source in use has no price for.
+    if event == "prices" or event == "done" then
       ns.Fire("PRICES_CHANGED")
     end
   end)
@@ -425,8 +464,38 @@ end)
 -- Auctionator shopping list
 --------------------------------------------------------------------------------
 
--- items: list of { item, count }. Returns true when the list was created.
+-- Where shopping lists go: "CopperWire" when it's installed, else
+-- "Auctionator", else nil.
+function Prices.ListTarget()
+  if CopperWireAPI and type(CopperWireAPI.CreateShoppingList) == "function" then
+    return "CopperWire"
+  end
+  local v1 = api()
+  if v1 and type(v1.CreateShoppingList) == "function" then
+    return "Auctionator"
+  end
+end
+
+-- items: list of { item, count }. Returns true and where it went when the
+-- list was created.
 function Prices.SendShoppingList(name, items)
+  if Prices.ListTarget() == "CopperWire" then
+    local list = {}
+    for _, entry in ipairs(items) do
+      table.insert(list, { item = entry.item, count = entry.count })
+    end
+    if #list == 0 then
+      return false, "Nothing to buy."
+    end
+    local ok, err = CopperWireAPI.CreateShoppingList(name, list)
+    if not ok then
+      return false, tostring(err)
+    end
+    if CopperWireAPI.ShowShoppingList then
+      CopperWireAPI.ShowShoppingList(name)
+    end
+    return true, "CopperWire"
+  end
   local v1 = api()
   if not v1 or type(v1.CreateShoppingList) ~= "function" then
     return false, "Auctionator isn't installed or doesn't support shopping lists."
@@ -447,5 +516,5 @@ function Prices.SendShoppingList(name, items)
   if not ok then
     return false, tostring(err)
   end
-  return true
+  return true, "Auctionator"
 end

@@ -11,6 +11,7 @@ local Recipes, Prices = ns.Recipes, ns.Prices
 --   bracket, zones, gather, note    gathering guide
 --   catch, cook                     fish + cook guide
 --   item                            shopping list
+--   profit                          a recipe that makes money
 --------------------------------------------------------------------------------
 
 local PanelRows = {}
@@ -536,6 +537,100 @@ function draw.item(row, entry)
     end
   end)
   setClicks(row, maker, places)
+end
+
+-- Profit list: a recipe that sells for more than it costs. Ones you don't know
+-- say where to get them; click shows the recipe, shift-click sets a waypoint to
+-- the trainer or vendor, right-click lists them.
+local SOURCE_LABELS = { trainer = "Trainer", vendor = "Vendor", auction = "AH" }
+
+local function recipePlaces(recipe, how)
+  if how == "trainer" then
+    return ns.Sources.TrainerPlaces(recipe)
+  elseif recipe.recipeItem and ns.Sources.IsVendorSold(recipe.recipeItem) then
+    return ns.Sources.VendorPlaces(recipe.recipeItem)
+  end
+end
+
+local function sourceLabel(entry)
+  local recipe = entry.recipe
+  if SOURCE_LABELS[entry.how] then
+    return SOURCE_LABELS[entry.how]
+  end
+  return recipe.recipeItem and ns.Sources.Kind(recipe.recipeItem) or "Special"
+end
+
+function draw.profit(row, entry)
+  local recipe = entry.recipe
+  local name, icon = ns.ItemLabel(recipe.item)
+  row.icon:SetTexture(icon or Recipes.Icon(recipe) or ICON_UNKNOWN)
+  row.icon:SetDesaturated(not entry.canNow)
+  local tag = ""
+  if not entry.known then
+    tag = entry.canNow and " |cff66bbff(learn)|r" or string.format(" |cffff6060(%d)|r", recipe.learn)
+  end
+  row.left:SetText((name or Recipes.Name(recipe)) .. (recipe.count > 1 and string.format(" |cffa0a0a0x%d|r", recipe.count) or "")
+    .. tag)
+  row.right:SetText((entry.known and "" or "|cffa0a0a0" .. sourceLabel(entry) .. "|r  ")
+    .. "|cff40c040+|r" .. ns.Money(entry.profit.profit))
+  local places = not entry.known and recipePlaces(recipe, entry.how) or nil
+  setClicks(row, recipe, places)
+  onHover(row, function(tooltip)
+    tooltip:SetText(Recipes.Name(recipe))
+    ns.AddRecipeTooltip(tooltip, recipe)
+    local cooldown = Recipes.Cooldown(recipe)
+    if cooldown then
+      tooltip:AddLine(string.format("Cooldown: %s between crafts.", Recipes.FormatDuration(cooldown)), 1, 0.38, 0.38, true)
+    end
+    for _, tool in ipairs(recipe.tools or {}) do
+      tooltip:AddLine("Needs: " .. (ns.ItemLabel(tool)) .. " (not used up)", 0.7, 0.7, 0.7, true)
+    end
+    tooltip:AddLine(" ")
+    if entry.known then
+      tooltip:AddLine("You know this recipe.", 0.25, 0.75, 0.25)
+    else
+      if not entry.canNow then
+        local level = recipe.level and (UnitLevel("player") or 0) < recipe.level
+        tooltip:AddLine(level and string.format("Needs character level %d.", recipe.level)
+          or string.format("Needs %s %d (you have %d).", ns.PROFESSION_NAMES[recipe.skillLine] or "skill",
+            recipe.learn, entry.skill), 1, 0.38, 0.38, true)
+      end
+      if entry.how == "trainer" then
+        tooltip:AddLine(string.format("Taught by %s trainers from skill %d.",
+          ns.PROFESSION_NAMES[recipe.skillLine] or "profession", recipe.learn), 1, 1, 1, true)
+        ns.Sources.AddTrainerTooltip(tooltip, recipe)
+      elseif recipe.recipeItem then
+        -- The recipe to get, what it costs, then where it drops or who sells it.
+        local item = recipe.recipeItem
+        ns.TooltipHeading(tooltip, "Recipe")
+        tooltip:AddLine(string.format("|T%s:0|t %s", select(2, ns.ItemLabel(item)) or ICON_UNKNOWN, (ns.ItemLabel(item))))
+        -- A vendor's price when one sells it, the auction price when it's listed.
+        local vendor = recipe.recipeVendorPrice and ns.Sources.IsVendorSold(item) and recipe.recipeVendorPrice
+        local auction = Prices.Auction(item)
+        if vendor then
+          ns.TooltipPair(tooltip, "Vendor price", ns.Coins(vendor))
+        end
+        if auction then
+          ns.TooltipPair(tooltip, "Auction price", ns.Coins(auction))
+        end
+        if not vendor and not auction then
+          tooltip:AddLine("No vendor sells it, and it hasn't been seen on the auction house.", 0.6, 0.6, 0.6, true)
+        end
+        if entry.learnCost and entry.learnCost > 0 then
+          local crafts = math.ceil(entry.learnCost / entry.profit.profit)
+          tooltip:AddLine(string.format("Pays for itself after %d craft%s.", crafts, crafts == 1 and "" or "s"),
+            0.25, 0.75, 0.25, true)
+        end
+        ns.Sources.AddTooltip(tooltip, item, true, "Where to find it")
+      else
+        tooltip:AddLine(ns.Sources.OtherSource(recipe), 1, 1, 1, true)
+      end
+    end
+    if places then
+      ns.Sources.AddPlaceLines(tooltip, places)
+    end
+    tooltip:AddLine("Click to show this recipe.", 0.4, 0.8, 1)
+  end)
 end
 
 --------------------------------------------------------------------------------
