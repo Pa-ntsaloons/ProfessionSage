@@ -22,6 +22,19 @@ local function professionName()
   return ns.PROFESSION_NAMES[skillLine] or "this profession"
 end
 
+-- "Skinning + Leatherworking" for a combined guide, else its profession.
+local function guideProfessions(guide)
+  local name = ns.PROFESSION_NAMES[guide.skillLine] or ""
+  if guide.partner then
+    return name .. " + " .. (ns.PROFESSION_NAMES[guide.partner] or "")
+  end
+  return name
+end
+
+-- The words for gathering in a zone, by profession.
+local GATHER_VERBS = { [182] = "Herbs in", [186] = "Mine in", [393] = "Skin in", [356] = "Fish in" }
+GuidesUI.GATHER_VERBS = GATHER_VERBS
+
 local function button(parent, text, width, onClick)
   local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
   b:SetSize(width, 22)
@@ -100,9 +113,12 @@ local function listRow(content, index)
 end
 
 local function guideRange(guide)
-  local last = guide.steps[#guide.steps]
-  return string.format("%d step%s, %d-%d", #guide.steps, #guide.steps == 1 and "" or "s",
-    guide.from or 1, last and last.to or guide.from or 1)
+  local text = string.format("%d step%s, %d-%d", #guide.steps, #guide.steps == 1 and "" or "s",
+    guide.from or 1, Guides.LastSkill(guide, guide.skillLine))
+  if guide.partner then
+    text = guideProfessions(guide) .. ": " .. text
+  end
+  return text
 end
 
 renderList = function()
@@ -159,6 +175,13 @@ local function saveRouteAsGuide()
     ns.Print("Open " .. professionName() .. " to save its route.")
     return
   end
+  -- Gathering: the zones of the gathering guide.
+  if ns.Panel.ShowsGathering(skillLine) then
+    editing = Guides.FromGathering(skillLine, info.skillLevel or 1, professionName() .. " zones")
+    renderEditor()
+    showView("editor")
+    return
+  end
   local result, target = ns.Panel.RouteFor(skillLine, info, true)
   if not result or #result.steps == 0 then
     ns.Print("There's no route to save: you're at max skill, or nothing could be planned.")
@@ -185,7 +208,7 @@ local function createList()
 
   local fromRoute = button(view, "Save route as guide", 150, saveRouteAsGuide)
   fromRoute:SetPoint("BOTTOMLEFT", 14, 40)
-  tooltip(fromRoute, "Save route as guide", "Saves the route Profession Sage planned (with your target and route style) as a guide you can change.")
+  tooltip(fromRoute, "Save route as guide", "Saves the route Profession Sage planned (with your target and route style), or the zones of the gathering guide, as a guide you can change.")
   local empty = button(view, "New empty guide", 130, function()
     local open, info = ns.GetOpenProfession()
     local from = (open == skillLine and info and info.skillLevel) or 1
@@ -254,9 +277,22 @@ local function stepRow(content, index)
   row.toLabel = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   row.toLabel:SetPoint("RIGHT", row.to, "LEFT", -6, 0)
   row.toLabel:SetText("to")
+  -- Zone steps: the area or mobs, typed in.
+  row.area = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
+  row.area:SetSize(96, 20)
+  row.area:SetPoint("RIGHT", row.toLabel, "LEFT", -8, 0)
+  row.area:SetAutoFocus(false)
+  row.area:SetMaxLetters(60)
+  row.area:SetFontObject("GameFontHighlightSmall")
+  row.area:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  row.area:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  row.areaHint = row.area:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  row.areaHint:SetPoint("LEFT", 2, 0)
+  row.areaHint:SetText("area or mobs")
+  row.area:SetScript("OnTextChanged", function(self) row.areaHint:SetShown(self:GetText() == "" and not self:HasFocus()) end)
+  row.area:SetScript("OnEditFocusGained", function() row.areaHint:Hide() end)
   row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   row.name:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
-  row.name:SetPoint("RIGHT", row.toLabel, "LEFT", -6, 0)
   row.name:SetJustifyH("LEFT")
   row.name:SetWordWrap(false)
   stepRows[index] = row
@@ -274,34 +310,61 @@ local function applyTo(row)
   end
 end
 
+local ICON_ZONE = "Interface\\Icons\\INV_Misc_Map_01"
+
 renderEditor = function()
   if not editing then
     return
   end
   local view = views.editor
-  title:SetText("Edit guide: " .. professionName())
+  title:SetText("Edit guide: " .. guideProfessions(editing))
   if not view.name:HasFocus() then
     view.name:SetText(editing.name)
   end
   if not view.from:HasFocus() then
     view.from:SetText(tostring(editing.from or 1))
   end
-  local previous = editing.from or 1
+  view.renderPartner()
+  local combined = editing.partner ~= nil
+  -- Where each profession's last step ended.
+  local previous = { [editing.skillLine] = editing.from or 1 }
   for index, step in ipairs(editing.steps) do
     local row = stepRow(view.content, index)
     row.index = index
     row:Show()
-    local recipe = Recipes.Get(step.spell)
-    local from = previous
-    previous = math.max(previous, step.to)
-    row.number:SetText(index .. ".")
-    row.icon:SetTexture(recipe and Recipes.Icon(recipe) or ICON_UNKNOWN)
-    local color = ""
-    if recipe then
-      -- Red when the recipe can't take you up to this step's skill.
-      color = (step.to > recipe.grey or step.to <= from) and "|cffff6060" or ""
+    local stepLine = Guides.StepSkillLine(step)
+    local recipe = not step.zone and Recipes.Get(step.spell)
+    local from = previous[stepLine or 0] or 1
+    if stepLine then
+      previous[stepLine] = math.max(from, step.to)
     end
-    row.name:SetText(color .. (recipe and Recipes.Name(recipe) or ("Unknown recipe " .. step.spell)) .. (color ~= "" and "|r" or ""))
+    row.number:SetText(index .. ".")
+    -- Red when the step can't take you up to its skill.
+    local bad = step.to <= from or (recipe and step.to > recipe.grey)
+    local label
+    if step.zone then
+      row.icon:SetTexture(ICON_ZONE)
+      label = (GATHER_VERBS[step.skillLine] or "Gather in") .. " " .. step.zone
+      row.area:Show()
+      row.name:SetPoint("RIGHT", row.area, "LEFT", -6, 0)
+      if not row.area:HasFocus() then
+        row.area:SetText(step.area or "")
+      end
+      row.areaHint:SetShown((step.area or "") == "" and not row.area:HasFocus())
+      row.area:SetScript("OnEditFocusLost", function(self)
+        Guides.SetStepArea(editing, index, self:GetText())
+        row.areaHint:SetShown(self:GetText() == "")
+      end)
+    else
+      row.icon:SetTexture(recipe and Recipes.Icon(recipe) or ICON_UNKNOWN)
+      label = recipe and Recipes.Name(recipe) or ("Unknown recipe " .. step.spell)
+      row.area:Hide()
+      row.name:SetPoint("RIGHT", row.toLabel, "LEFT", -6, 0)
+    end
+    if combined and stepLine then
+      label = "|cffa0a0a0" .. (ns.PROFESSION_NAMES[stepLine] or "") .. ":|r " .. label
+    end
+    row.name:SetText(bad and ("|cffff6060" .. label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|r") or label)
     if not row.to:HasFocus() then
       row.to:SetText(tostring(step.to))
     end
@@ -314,7 +377,23 @@ renderEditor = function()
     row.remove:SetScript("OnClick", function() Guides.RemoveStep(editing, index); renderEditor() end)
     row:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      if recipe then
+      if step.zone then
+        local profession = ns.PROFESSION_NAMES[step.skillLine] or ""
+        GameTooltip:SetText(step.zone)
+        GameTooltip:AddLine(string.format("%s from %d to %d here.", profession, from, step.to), 1, 1, 1)
+        GameTooltip:AddLine("Type an area or the mobs to go for (\"raptors near the Crossroads\") in the box. It shows in the guide.",
+          0.8, 0.8, 0.8, true)
+        local items = ns.GatheringZoneItems(step.skillLine, step.zone, from, math.max(step.to, from + 1))
+        if #items > 0 then
+          GameTooltip:AddLine(" ")
+          for _, entry in ipairs(items) do
+            GameTooltip:AddDoubleLine(ns.ItemName(entry.item) or ("item " .. entry.item), tostring(entry.need), 1, 1, 1, 0.7, 0.7, 0.7)
+          end
+        end
+        if step.to <= from then
+          GameTooltip:AddLine("The step before already reaches this skill, so this step is skipped.", 1, 0.38, 0.38, true)
+        end
+      elseif recipe then
         GameTooltip:SetText(Recipes.Name(recipe))
         GameTooltip:AddLine(string.format("Craft it from %d to %d.", from, step.to), 1, 1, 1)
         GameTooltip:AddLine(string.format("Learn at %d, yellow at %d, green at %d, grey at %d.",
@@ -337,6 +416,17 @@ renderEditor = function()
   end
   view.content:SetHeight(math.max(1, #editing.steps * (ROW_HEIGHT + 2)))
   view.empty:SetShown(#editing.steps == 0)
+  -- Recipes for a profession with recipes, zones for a gathering one.
+  local hasRecipes, hasZones = false, false
+  for _, line in ipairs({ editing.skillLine, editing.partner }) do
+    hasRecipes = hasRecipes or (ns.RECIPES[line] ~= nil and not (ns.GATHERING[line] and line ~= 186))
+    hasZones = hasZones or ns.GATHERING[line] ~= nil
+  end
+  view.add:SetEnabled(hasRecipes)
+  view.addZone:SetEnabled(hasZones)
+  view.empty:SetText(hasZones and not hasRecipes and "No steps yet. Click \"Add zone\" to pick where to gather."
+    or hasZones and "No steps yet. Add a recipe selected in the profession window, or a zone to gather in."
+    or "No steps yet. Select a recipe in the profession window and click \"Add recipe\".")
   local following = Guides.Active(skillLine) == editing
   view.follow:SetText(following and "Following" or "Follow")
   view.follow:SetEnabled(not following)
@@ -351,8 +441,8 @@ local function addSelected()
     ns.Print("Select a recipe in the profession window first.")
     return
   end
-  if recipe.skillLine ~= editing.skillLine then
-    ns.Print("That recipe isn't " .. professionName() .. ".")
+  if not Guides.Covers(editing, recipe.skillLine) then
+    ns.Print("That recipe isn't " .. guideProfessions(editing) .. ".")
     return
   end
   if not Guides.AddStep(editing, recipe) then
@@ -398,28 +488,145 @@ local function createEditor()
     end
   end)
 
+  -- Combined with the profession that gathers for it, or uses what it gathers.
+  local partnerLabel = view:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  partnerLabel:SetPoint("TOPLEFT", 16, -68)
+  partnerLabel:SetText("Together with")
+  local function choices()
+    local list = { { label = "Nothing else" } }
+    for _, other in ipairs(Guides.PAIRS[editing and editing.skillLine] or {}) do
+      table.insert(list, { label = ns.PROFESSION_NAMES[other] or tostring(other), partner = other })
+    end
+    return list
+  end
+  local function setPartner(partner)
+    if editing then
+      Guides.SetPartner(editing, partner)
+      renderEditor()
+    end
+  end
+  local okDropdown, partner = false, nil
+  if MenuUtil then
+    okDropdown, partner = pcall(CreateFrame, "DropdownButton", nil, view, "WowStyle1DropdownTemplate")
+  end
+  if okDropdown and partner then
+    partner:SetWidth(150)
+    partner:SetupMenu(function(_, root)
+      for _, choice in ipairs(choices()) do
+        root:CreateRadio(choice.label, function() return editing and editing.partner == choice.partner end,
+          function() setPartner(choice.partner) end)
+      end
+    end)
+  else
+    partner = button(view, "", 150, function()
+      local list = choices()
+      for index, choice in ipairs(list) do
+        if editing and choice.partner == editing.partner then
+          setPartner(list[index % #list + 1].partner)
+          return
+        end
+      end
+    end)
+  end
+  partner:SetPoint("LEFT", partnerLabel, "RIGHT", 10, 0)
+  tooltip(partner, "Combine professions", "Level a gathering profession and the one that uses what it gathers in one guide, like Skinning and Leatherworking. Each step raises its own profession.")
+  view.renderPartner = function()
+    local canPair = Guides.PAIRS[editing.skillLine] ~= nil
+    partnerLabel:SetShown(canPair)
+    partner:SetShown(canPair)
+    if partner.GenerateMenu then
+      partner:GenerateMenu()
+    else
+      partner:SetText(editing.partner and ns.PROFESSION_NAMES[editing.partner] or "Nothing else")
+    end
+  end
+
   local help = view:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-  help:SetPoint("TOPLEFT", 16, -64)
+  help:SetPoint("TOPLEFT", 16, -92)
   help:SetPoint("RIGHT", -16, 0)
   help:SetJustifyH("LEFT")
-  help:SetText("Each step crafts its recipe from where the step before ends up to the skill you type. Red: the recipe can't take you there.")
+  help:SetText("Each step goes from where the step before ends up to the skill you type: a recipe to craft, or a zone to gather in. Red: it can't take you there.")
 
-  view.scroll, view.content = scrollArea(view, -90, 70)
+  view.scroll, view.content = scrollArea(view, -122, 70)
   view.empty = view:CreateFontString(nil, "ARTWORK", "GameFontDisable")
   view.empty:SetPoint("TOP", view.scroll, "TOP", 0, -30)
   view.empty:SetWidth(WIDTH - 80)
   view.empty:SetText("No steps yet. Select a recipe in the profession window and click \"Add selected recipe\".")
 
-  local add = button(view, "Add selected recipe", 150, addSelected)
+  local add = button(view, "Add recipe", 96, addSelected)
   add:SetPoint("BOTTOMLEFT", 14, 40)
   tooltip(add, "Add selected recipe", "Adds the recipe selected in the profession window as the last step.")
-  view.follow = button(view, "Follow", 90, function()
+  view.add = add
+
+  -- Zones of the gathering profession(s), by the skill range the gathering
+  -- guide lists them for.
+  local function addZone(line, zone)
+    if editing and not Guides.AddZone(editing, line, zone.name, zone.to) then
+      ns.Print("A guide can't have more steps.")
+    end
+    renderEditor()
+    local scroll = views.editor.scroll
+    C_Timer.After(0, function() scroll:SetVerticalScroll(scroll:GetVerticalScrollRange()) end)
+  end
+  local function zoneMenu(root)
+    for _, line in ipairs({ editing.skillLine, editing.partner }) do
+      if ns.GATHERING[line] then
+        local parent = root
+        if editing.partner then
+          parent = root:CreateButton(ns.PROFESSION_NAMES[line] or "")
+        end
+        local ranges, order = {}, {}
+        for _, zone in ipairs(ns.GatheringZones(line)) do
+          local key = zone.from .. "-" .. zone.to
+          if not ranges[key] then
+            ranges[key] = parent:CreateButton(string.format("Skill %d - %d", zone.from, zone.to))
+            table.insert(order, key)
+          end
+          ranges[key]:CreateButton(zone.name, function() addZone(line, zone) end)
+        end
+      end
+    end
+  end
+  local okZone, zoneButton = false, nil
+  if MenuUtil then
+    okZone, zoneButton = pcall(CreateFrame, "DropdownButton", nil, view, "UIPanelButtonTemplate")
+  end
+  if okZone and zoneButton and zoneButton.SetupMenu then
+    zoneButton:SetSize(90, 22)
+    zoneButton:SetText("Add zone")
+    zoneButton:SetupMenu(function(_, root)
+      if editing then
+        zoneMenu(root)
+      end
+    end)
+  else
+    -- No menus: the first zone of the next range.
+    zoneButton = button(view, "Add zone", 90, function()
+      if not editing then
+        return
+      end
+      for _, line in ipairs({ editing.skillLine, editing.partner }) do
+        local start = ns.GATHERING[line] and Guides.LastSkill(editing, line)
+        for _, zone in ipairs(start and ns.GatheringZones(line) or {}) do
+          if zone.to > start then
+            addZone(line, zone)
+            return
+          end
+        end
+      end
+    end)
+  end
+  zoneButton:SetPoint("LEFT", add, "RIGHT", 6, 0)
+  tooltip(zoneButton, "Add zone", "Adds a zone to gather in as the last step: herbs, ore, skins or fish, up to the skill you type. Type the area or mobs to go for in its box.")
+  view.addZone = zoneButton
+
+  view.follow = button(view, "Follow", 80, function()
     if editing then
       Guides.SetActive(skillLine, editing.id)
       renderEditor()
     end
   end)
-  view.follow:SetPoint("LEFT", add, "RIGHT", 6, 0)
+  view.follow:SetPoint("LEFT", zoneButton, "RIGHT", 6, 0)
   local back = button(view, "Back", 80, function()
     editing = nil
     renderList()
@@ -567,7 +774,7 @@ function GuidesUI.Toggle()
   end
   local open = ns.GetOpenProfession()
   if not open then
-    ns.Print("Open a crafting profession to see its guides.")
+    ns.Print("Open a profession to see its guides.")
     return
   end
   if not frame then

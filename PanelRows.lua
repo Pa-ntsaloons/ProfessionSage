@@ -9,6 +9,7 @@ local Recipes, Prices = ns.Recipes, ns.Prices
 --   tool                            a tool the recipes below it need (a runed rod)
 --   prep                            a material to make for the step below it
 --   bracket, zones, gather, note    gathering guide
+--   zone                            a zone to gather in (a guide of your own)
 --   catch, cook                     fish + cook guide
 --   item                            shopping list
 --   profit                          a recipe that makes money
@@ -182,7 +183,7 @@ function draw.learn(row, entry)
     places = ns.Sources.TrainerPlaces(recipe)
   end
   row.icon:SetTexture(ICON_LEARN)
-  row.left:SetText("|cff66bbffLearn:|r " .. Recipes.Name(recipe))
+  row.left:SetText((entry.showProfession and "|cff66bbffLearn recipe:|r " or "|cff66bbffLearn:|r ") .. Recipes.Name(recipe))
   if entry.how == "trainer" then
     row.right:SetText("|cffa0a0a0Trainer|r")
   elseif entry.how == "unpriced" then
@@ -274,16 +275,18 @@ function draw.train(row, entry)
   local rankNumber = Sources.RankNumber(entry.rank)
   local special = skillLine and Sources.SpecialRank(skillLine, rankNumber)
   local trainers = skillLine and Sources.RankTrainers(skillLine, rankNumber)
-  if special then
-    row.left:SetText(special.book and string.format("|cffffd100%s:|r read %s", entry.rank, special.name)
-      or string.format("|cffffd100%s:|r quest \"%s\"", entry.rank, special.quest))
-  elseif trainers and #trainers == 1 then
-    row.left:SetText(string.format("|cffffd100Train %s:|r %s", entry.rank, trainers[1].name))
-  else
-    row.left:SetText(string.format("|cffffd100Train %s|r", entry.rank))
+  -- With two professions in one guide, say whose rank it is first ("Cooking Artisan").
+  local rank = entry.rank
+  if entry.showProfession and ns.PROFESSION_NAMES[skillLine] then
+    rank = ns.PROFESSION_NAMES[skillLine] .. " " .. rank
   end
-  if entry.showProfession then
-    row.left:SetText((row.left:GetText() or "") .. string.format(" |cffa0a0a0(%s)|r", ns.PROFESSION_NAMES[skillLine] or ""))
+  if special then
+    row.left:SetText(special.book and string.format("|cffffd100%s:|r read %s", rank, special.name)
+      or string.format("|cffffd100%s:|r quest \"%s\"", rank, special.quest))
+  elseif trainers and #trainers == 1 then
+    row.left:SetText(string.format("|cffffd100Train %s:|r %s", rank, trainers[1].name))
+  else
+    row.left:SetText(string.format("|cffffd100Train %s|r", rank))
   end
   -- The character level the rank needs, in red while you're below it.
   local level = ns.RankLevel(entry.rank)
@@ -373,6 +376,44 @@ function draw.zones(row, entry)
   end)
 end
 
+-- A guide of your own: gather in a zone up to a skill. Shift-click for a
+-- waypoint to a node there (or the middle of the zone).
+local ZONE_VERBS = { [182] = "Herbs in", [186] = "Mine in", [393] = "Skin in", [356] = "Fish in" }
+function draw.zone(row, entry)
+  local profession = ns.PROFESSION_NAMES[entry.skillLine] or ""
+  row.icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
+  row.left:SetText(string.format("|cff4fd1c5%s|r %s", ZONE_VERBS[entry.skillLine] or "Gather in", entry.zone)
+    .. (entry.area and string.format(" |cffa0a0a0(%s)|r", entry.area) or ""))
+  row.right:SetText(string.format("|cffa0a0a0%s%d-%d|r", entry.showProfession and (profession .. " ") or "", entry.from, entry.to))
+  local places = ns.Sources.ZonePlaces(entry.skillLine, { { name = entry.zone, nodes = 0 } }, entry.items, entry.skill)
+  setClicks(row, nil, places)
+  onHover(row, function(tooltip)
+    tooltip:SetText(entry.zone)
+    if entry.area then
+      tooltip:AddLine(entry.area, 0.4, 0.8, 1, true)
+    end
+    tooltip:AddLine(string.format("%s here from %d to %d.", profession, entry.from, entry.to), 1, 1, 1, true)
+    if #entry.items > 0 then
+      ns.TooltipHeading(tooltip, "What you'll find")
+      for _, item in ipairs(entry.items) do
+        local name, icon = ns.ItemLabel(item.item)
+        local locked = item.need > entry.skill
+        local price = Prices.Sell(item.item)
+        tooltip:AddDoubleLine(string.format("|T%s:0|t %s", icon or ICON_UNKNOWN, name)
+          .. (locked and string.format(" |cffff6060(%d)|r", item.need) or ""),
+          price and ns.Money(price) or "", 1, 1, 1, 1, 1, 1)
+      end
+    end
+    local note = ns.GATHERING[entry.skillLine] and ns.GATHERING[entry.skillLine].note
+    if note then
+      tooltip:AddLine(" ")
+      tooltip:AddLine(note, 0.7, 0.7, 0.7, true)
+    end
+    tooltip:AddLine(" ")
+    ns.Sources.AddPlaceLines(tooltip, places)
+  end)
+end
+
 function draw.gather(row, entry)
   local name, icon = ns.ItemLabel(entry.item)
   row.icon:SetTexture(icon or ICON_UNKNOWN)
@@ -406,11 +447,17 @@ function draw.gather(row, entry)
 end
 
 -- Fish + cook: a fish to keep, and what to cook with it under it.
+-- "Rockscale Cod" for Raw Rockscale Cod: the row says it's a catch.
+local function fishName(item)
+  local name, icon = ns.ItemLabel(item)
+  return (name:gsub("Raw ", "", 1)), icon
+end
+
 function draw.catch(row, entry)
-  local name, icon = ns.ItemLabel(entry.item)
+  local name, icon = fishName(entry.item)
   local missing = entry.count - entry.have
   row.icon:SetTexture(icon or ICON_UNKNOWN)
-  row.left:SetText(string.format("|cffffffff%dx|r %s", missing > 0 and missing or entry.count, name))
+  row.left:SetText(string.format("|cff4fd1c5Catch|r |cffffffff%dx|r %s", missing > 0 and missing or entry.count, name))
   row.right:SetText(missing <= 0 and string.format("|cff40c040%d/%d|r", entry.count, entry.count)
     or (entry.have > 0 and string.format("|cffa0a0a0have %d|r  ", entry.have) or "")
       .. "|cffa0a0a0" .. ns.FishCook.WATER[entry.fish.water] .. "|r")
@@ -430,11 +477,29 @@ function draw.cook(row, entry)
   local recipe = entry.recipe
   local color = ns.DIFFICULTY_COLORS[Recipes.Difficulty(recipe, entry.from)] or ns.DIFFICULTY_COLORS.yellow
   row.icon:SetTexture(Recipes.Icon(recipe) or ICON_UNKNOWN)
-  row.left:SetText(string.format("|cff66bbffCook|r |cffffffff%dx|r ", entry.crafts)
-    .. color:WrapTextInColorCode(Recipes.Name(recipe)))
+  -- Under its catch: "Cook all 20" when the dish is named after the fish.
+  local dish = Recipes.Name(recipe)
+  local fish = entry.fish and fishName(entry.fish):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  if fish == dish then
+    row.left:SetText(string.format("|cff66bbffCook|r all %s", color:WrapTextInColorCode(tostring(entry.crafts))))
+  else
+    row.left:SetText(string.format("|cff66bbffCook|r |cffffffff%dx|r ", entry.crafts) .. color:WrapTextInColorCode(dish))
+  end
   row.right:SetText(string.format("|cffa0a0a0Cooking %d-%d|r", entry.from, entry.to))
   onHover(row, function(tooltip)
-    tooltip:SetText(Recipes.Name(recipe))
+    -- The dish itself, with its vendor and auction prices, like the fish above it.
+    if recipe.item then
+      tooltip:SetItemByID(recipe.item)
+      local each, source = Prices.Sell(recipe.item)
+      if each then
+        local made = recipe.count * entry.crafts
+        ns.TooltipPair(tooltip, string.format("Selling all %d (%s)", made, source == "vendor" and "vendor" or "AH, after cut"),
+          ns.Money(each * made))
+      end
+      tooltip:AddLine(" ")
+    else
+      tooltip:SetText(Recipes.Name(recipe))
+    end
     tooltip:AddLine(string.format("Cook about %d time%s to take Cooking from %d to %d.", entry.crafts,
       entry.crafts == 1 and "" or "s", entry.from, entry.to), 1, 1, 1, true)
     tooltip:AddLine(" ")
@@ -649,6 +714,7 @@ local ROW_STYLES = {
   catch = { indent = 22 },
   cook = { indent = 40 },
   zones = { indent = 10 },
+  zone = { indent = 10 },
   gather = { indent = 22 },
 }
 local PLAIN_ROW = { indent = 0 }

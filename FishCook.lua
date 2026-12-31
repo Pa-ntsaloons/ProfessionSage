@@ -165,12 +165,13 @@ function FishCook.Entries(target)
           if not cost and recipe.recipeVendorPrice then
             cost, how = recipe.recipeVendorPrice, "vendor"  -- vendors sell all of these
           end
-          table.insert(entries, { kind = "learn", recipe = recipe, cost = cost or 0, how = how })
+          table.insert(entries, { kind = "learn", recipe = recipe, cost = cost or 0, how = how, showProfession = true })
         end
         local have = math.min(left[fish.item], step.crafts)
         left[fish.item] = left[fish.item] - have
         table.insert(entries, { kind = "catch", item = fish.item, fish = fish, count = step.crafts, have = have })
-        table.insert(entries, { kind = "cook", recipe = recipe, crafts = step.crafts, from = step.from, to = step.to })
+        table.insert(entries, { kind = "cook", recipe = recipe, crafts = step.crafts, from = step.from, to = step.to,
+                                fish = fish.item })
         trainCooking(step.to)
         total = total + step.crafts
       end

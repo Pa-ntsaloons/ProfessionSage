@@ -266,3 +266,59 @@ function ns.GatheringGuide(skillLine, skill)
   end
   return result, guide, anyCounts
 end
+
+-- Zones of a gathering profession for your faction, in the order its guide
+-- goes: { name, from, to } (the first skill range that lists the zone).
+function ns.GatheringZones(skillLine)
+  local guide = ns.GATHERING[skillLine]
+  local list, seen = {}, {}
+  if not guide then
+    return list
+  end
+  local faction = ns.PlayerFaction() == "Horde" and H or A
+  for _, bracket in ipairs(guide.brackets) do
+    for _, zone in ipairs(bracket.zones) do
+      if (zone[2] == nil or zone[2] == faction) and not seen[zone[1]] then
+        seen[zone[1]] = true
+        table.insert(list, { name = zone[1], from = bracket.from, to = bracket.to })
+      end
+    end
+  end
+  return list
+end
+
+-- What you can gather in a zone between two skills: { item, need }, lowest
+-- skill first. From every range of the guide that lists the zone; for a zone
+-- the guide doesn't list, what any zone has at those skills.
+function ns.GatheringZoneItems(skillLine, zone, from, to)
+  local guide = ns.GATHERING[skillLine]
+  if not guide then
+    return {}
+  end
+  local function collect(anyZone)
+    local items, seen = {}, {}
+    for _, bracket in ipairs(guide.brackets) do
+      local listed = anyZone
+      for _, entry in ipairs(bracket.zones) do
+        listed = listed or entry[1] == zone
+      end
+      if listed and bracket.from < to and bracket.to > from then
+        for _, entry in ipairs(bracket.items) do
+          if entry[2] < to and not seen[entry[1]] then
+            seen[entry[1]] = true
+            table.insert(items, { item = entry[1], need = entry[2] })
+          end
+        end
+      end
+    end
+    table.sort(items, function(a, b)
+      if a.need ~= b.need then
+        return a.need < b.need
+      end
+      return a.item < b.item
+    end)
+    return items
+  end
+  local items = collect(false)
+  return #items > 0 and items or collect(true)
+end

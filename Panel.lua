@@ -22,6 +22,7 @@ local totalText, totalSub, sourceText, trackButton, auctionatorButton
 local targetLabel, targetBox, modeButton, routeModeControl
 local panelBg, listInset
 local setListArt  -- defined with the backgrounds below
+local createViewControl, setViews  -- defined with the view choice below
 local gatherView = {}  -- [skill line] = "craft" when Mining shows its smelting route
 local mode = "route"
 local current  -- { skillLine, skill, maxRank, target, result, gathering }
@@ -49,7 +50,7 @@ function Panel.RouteFor(skillLine, info, ownRoute)
   end
   local guide = not ownRoute and ns.Guides.Active(skillLine)
   if guide then
-    return ns.Guides.Follow(guide, skill, maxRank)
+    return ns.Guides.Follow(guide, skill, maxRank, skillLine)
   end
   local target = chosenTarget(skillLine, skill, maxRank)
   return Planner.Route({
@@ -197,6 +198,14 @@ function Panel:ShowGatheringGuide(skillLine, skill, maxRank, target)
   sourceText:SetText("Zones shown for your faction. Hover a zone line for the full list.")
 end
 
+-- Whether the guide shows the gathering guide for this profession (not the
+-- smelting route, Fishing + Cooking or a guide of your own).
+function Panel.ShowsGathering(skillLine)
+  return ns.GATHERING[skillLine] ~= nil and not ns.Guides.Active(skillLine)
+    and (skillLine ~= MINING or gatherView[skillLine] ~= "craft")
+    and not ((skillLine == ns.FishCook.FISHING or skillLine == ns.FishCook.COOKING) and ns.char.fishCook)
+end
+
 -- Fishing and Cooking together (FishCook.lua).
 function Panel:ShowFishCook(target)
   local entries, summary = ns.FishCook.Entries(target)
@@ -318,10 +327,19 @@ function Panel:RefreshNow()
     ns.char.lastGuideProfession = skillLine
   end
   if not skillLine then
+    -- Nothing to show: no profession open, or the window is empty because
+    -- you're dead. None of the route's controls apply.
     header:SetText(ns.TITLE)
-    skillText:SetText("|cff909090Open a crafting profession to plan a route.|r")
+    skillText:SetText(UnitIsDeadOrGhost("player") and "|cff909090Professions can't be used while you're dead.|r"
+      or "|cff909090Open a crafting profession to plan a route.|r")
+    setCraftingControlsShown(false)
+    modeButton:Hide()
+    if frame.SetPortraitToAsset then
+      pcall(frame.SetPortraitToAsset, frame, ICON_TAB)
+    end
     scrollBox:SetDataProvider(CreateDataProvider({}))
     setTotals("", "")
+    sourceText:SetText("")
     current = nil
     return
   end
@@ -339,17 +357,23 @@ function Panel:RefreshNow()
 
   -- Gathering professions get the where-to-go guide (Mining can switch to its
   -- smelting route).
+  -- A guide you follow replaces the gathering guide too.
   local gathering = ns.GATHERING[skillLine] ~= nil
-  local showGuide = gathering and (skillLine ~= MINING or gatherView[skillLine] ~= "craft")
+  local showGuide = gathering and not ns.Guides.Active(skillLine)
+    and (skillLine ~= MINING or gatherView[skillLine] ~= "craft")
   local canFishCook = skill < ns.MAX_SKILL and (skillLine == ns.FishCook.FISHING or skillLine == ns.FishCook.COOKING)
   local fishCook = canFishCook and ns.char.fishCook
-  modeButton:SetShown(skillLine == MINING or canFishCook)
-  if skillLine == MINING then
-    modeButton:SetText(showGuide and "Smelting route" or "Gathering guide")
+  if skillLine == MINING and not ns.Guides.Active(skillLine) then
+    setViews({ { key = "gather", label = "Gathering guide" }, { key = "craft", label = "Smelting route" } },
+      showGuide and "gather" or "craft")
+  elseif canFishCook then
+    local alone = skillLine == ns.FishCook.COOKING and "Cooking only" or "Fishing only"
+    setViews({ { key = "alone", label = alone }, { key = "both", label = "Fishing + Cooking" } }, fishCook and "both" or "alone")
   else
-    modeButton:SetText(not fishCook and "Fish + cook" or skillLine == ns.FishCook.COOKING and "Cooking only" or "Fishing only")
+    setViews(nil)
   end
   setCraftingControlsShown(not showGuide and not fishCook)
+  guidesButton:SetShown(not fishCook)  -- gathering professions have guides of your own too
   if fishCook then
     local target = syncTarget(skillLine, skill, maxRank, true)
     targetLabel:SetText("Target skill")
@@ -378,7 +402,7 @@ function Panel:RefreshNow()
     for _, control in ipairs({ targetSlider, targetBox, routeModeControl, replanButton, onlyKnownCheck }) do
       control:Hide()
     end
-    result, target = ns.Guides.Follow(guide, skill, maxRank)
+    result, target = ns.Guides.Follow(guide, skill, maxRank, skillLine)
     targetLabel:SetText("Guide: |cffffffff" .. guide.name .. "|r")
   else
     targetLabel:SetText("Target skill")
@@ -429,6 +453,8 @@ ns.Listen("SKILL_CHANGED", queueRefresh)
 ns.Listen("ITEM_INFO", queueRefresh)
 ns.On("BAG_UPDATE_DELAYED", queueRefresh)
 ns.On("TRADE_SKILL_SHOW", queueRefresh)
+ns.On("PLAYER_ALIVE", queueRefresh)
+ns.On("PLAYER_UNGHOST", queueRefresh)
 
 --------------------------------------------------------------------------------
 -- Building the panel
@@ -920,6 +946,83 @@ end
 
 -- Route style: Most profit / Fewest crafts / Balanced / Least spent. A dropdown when the
 -- client has one, otherwise a button that cycles through them.
+-- Which guide a profession shows, where it has more than one. Mining: the
+-- gathering guide or the smelting route. Fishing and Cooking: one of them, or
+-- both together. A dropdown when the client has one, else a button that
+-- switches to the next.
+local views, viewKey  -- what setViews was given
+
+local function chooseView(key)
+  local skillLine = current and current.skillLine
+  if skillLine == MINING then
+    gatherView[MINING] = key == "craft" and "craft" or nil
+  elseif skillLine then
+    ns.char.fishCook = key == "both"
+    scrollBox:ScrollToBegin()
+  end
+  Panel:Refresh()
+end
+
+local function viewLabel()
+  for _, view in ipairs(views or {}) do
+    if view.key == viewKey then
+      return view.label
+    end
+  end
+  return ""
+end
+
+function createViewControl()
+  local okDropdown, dropdown = false, nil
+  if MenuUtil then
+    okDropdown, dropdown = pcall(CreateFrame, "DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
+  end
+  if okDropdown and dropdown then
+    dropdown:SetWidth(140)
+    dropdown:SetupMenu(function(_, root)
+      for _, view in ipairs(views or {}) do
+        root:CreateRadio(view.label, function() return view.key == viewKey end, function() chooseView(view.key) end)
+      end
+    end)
+    modeButton = dropdown
+  else
+    modeButton = createButton(frame, "", 140, function()
+      for index, view in ipairs(views or {}) do
+        if view.key == viewKey then
+          chooseView(views[index % #views + 1].key)
+          return
+        end
+      end
+    end)
+  end
+  modeButton:SetPoint("TOPRIGHT", -14, -32)
+  modeButton:HookScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Guide")
+    GameTooltip:AddLine(current and current.skillLine == MINING
+      and "Where to mine as you level, or which bars to smelt."
+      or "Level this profession on its own, or Fishing and Cooking together: catch the fish, then cook them.",
+      1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  modeButton:HookScript("OnLeave", GameTooltip_Hide)
+  modeButton:Hide()
+end
+
+-- Shows the choices for this profession with one picked, or hides them (nil).
+function setViews(list, key)
+  views, viewKey = list, key
+  modeButton:SetShown(list ~= nil)
+  if not list then
+    return
+  end
+  if modeButton.GenerateMenu then
+    modeButton:GenerateMenu()  -- shows the picked one
+  else
+    modeButton:SetText(viewLabel())
+  end
+end
+
 local function createRouteModeControl()
   local function modeLabel(key)
     for _, option in ipairs(Planner.MODES) do
@@ -1121,19 +1224,7 @@ local function createPanel()
 
   createTargetControls()
 
-  -- Mining: switch between the gathering guide and the smelting route.
-  -- Fishing and Cooking: switch to the guide for both together and back.
-  modeButton = createButton(frame, "Smelting route", 120, function()
-    if current and current.skillLine ~= MINING then
-      ns.char.fishCook = not ns.char.fishCook
-      scrollBox:ScrollToBegin()
-      Panel:Refresh()
-    elseif current then
-      gatherView[current.skillLine] = gatherView[current.skillLine] ~= "craft" and "craft" or nil
-      Panel:Refresh()
-    end
-  end)
-  modeButton:Hide()
+  createViewControl()
 
   -- Leveling guides you make, import or share (GuidesUI.lua).
   guidesButton = createButton(frame, "Guides", 70, function()
@@ -1143,7 +1234,6 @@ local function createPanel()
   end)
   guidesButton:SetSize(64, 20)
   placeDetachButton()
-  modeButton:SetPoint("TOPRIGHT", -14, -32)
   guidesButton:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText("Leveling guides")

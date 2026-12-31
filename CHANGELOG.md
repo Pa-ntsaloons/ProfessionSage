@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.10.0 — 2026-12-31
+
+### Guides of your own
+- Gathering professions have guides too. A step is a zone to gather in up to a skill, with an optional note for the area or mobs to go for ("raptors near the Crossroads"). Pick zones with **Add zone**, grouped by skill range. Hover a zone step for what you'll find there; shift-click it for a waypoint.
+- **Save route as guide** on a gathering profession saves the zones of the gathering guide.
+- Combine a gathering profession with the one that uses its haul in one guide: Skinning with Leatherworking, Mining with Blacksmithing or Engineering, Herbalism with Alchemy, Fishing with Cooking. Choose it under **Together with** in the editor. Each step raises its own profession, and following the guide follows it in both.
+- Shared guides carry the zones and the combined profession. Guides shared before still import.
+
+### Fishing and Cooking
+- Which guide to show (Fishing only, Cooking only, or Fishing + Cooking) is a dropdown now, and so is Mining's gathering guide or smelting route.
+- Easier to read: each fish is **Catch 20x Rockscale Cod**, with **Cook all 20** under it, and rank steps say whose rank they are ("Cooking Artisan").
+- Hover a cooking step for the dish's tooltip, with its vendor and auction prices and what selling them all would bring.
+
+### Fixes
+- Opening the profession window while dead no longer leaves the guide half drawn: it says professions can't be used while you're dead.
+
 ## 2.9.0 — 2026-12-26
 
 ### Making gold
