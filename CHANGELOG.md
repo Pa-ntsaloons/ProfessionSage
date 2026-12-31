@@ -15,6 +15,7 @@
 
 ### Fixes
 - Opening the profession window while dead no longer leaves the guide half drawn: it says professions can't be used while you're dead.
+- **To Craft** and **Profit** under a recipe's materials no longer go missing on recipes like Runed Copper Rod. When Auctionator has no price for a material, Profession Sage shows them from its own prices, and they're moved below the materials when a second material covered them.
 
 ## 2.9.0 — 2026-12-26
 

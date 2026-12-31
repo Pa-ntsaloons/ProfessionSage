@@ -816,5 +816,142 @@ end
 
 ns.OnProfessionsLoaded(createPlanControls)
 
+--------------------------------------------------------------------------------
+-- "To Craft" and "Profit" under the reagents. Auctionator draws these, but it
+-- leaves them out when it has no price for a Forever-only material, and with
+-- several reagents stacked it can end up behind the last one. So: move its
+-- lines below the lowest reagent when they're hidden behind one, and when
+-- they're missing, show our own from Profession Sage's prices.
+--------------------------------------------------------------------------------
+
+local craftInfo = {}
+
+local function lowestReagent(form)
+  local reagents = form.Reagents
+  if not reagents or not reagents:IsShown() then
+    return nil
+  end
+  local lowest, bottom = reagents, reagents:GetBottom()
+  for _, child in ipairs({ reagents:GetChildren() }) do
+    local childBottom = child:IsShown() and child:GetBottom()
+    if childBottom and (not bottom or childBottom < bottom) then
+      lowest, bottom = child, childBottom
+    end
+  end
+  return lowest, bottom
+end
+
+local function auctionatorWantsInfo()
+  local auctionator = _G.Auctionator
+  local config = auctionator and auctionator.Config
+  if not (config and config.Get and config.Options) then
+    return false
+  end
+  local ok, show = pcall(config.Get, config.Options.CRAFTING_INFO_SHOW)
+  return ok and show and true or false
+end
+
+local function infoLine(label, value)
+  return "|cffffd100" .. label .. "|r " .. value
+end
+
+function craftInfo:Update()
+  local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+  if not (form and self.holder) then
+    return
+  end
+  self.holder:Hide()
+  if (ns.ClassicUI and ns.ClassicUI.Active()) or not form:IsVisible() then
+    return
+  end
+  local lowest, bottom = lowestReagent(form)
+  if not lowest then
+    return
+  end
+
+  local theirs = _G.AuctionatorCraftingInfoProfessionsFrame
+  local theirText = theirs and theirs:IsShown() and theirs.Total and theirs.Total:GetText()
+  if theirText and theirText ~= "" then
+    -- Theirs is there: only make sure no reagent covers it.
+    local top = theirs:GetTop()
+    if top and bottom and top > bottom + 1 then
+      theirs:ClearAllPoints()
+      theirs:SetPoint("LEFT", form.Reagents, "LEFT", 0, -10)
+      theirs:SetPoint("TOP", lowest, "BOTTOM", 0, -5)
+      theirs:SetFrameLevel(lowest:GetFrameLevel() + 5)
+    end
+    return
+  end
+  -- Auctionator is installed with its crafting info turned off: respect that.
+  if theirs and not auctionatorWantsInfo() then
+    return
+  end
+
+  local recipe = selectedRecipe()
+  if not recipe or #recipe.reagents == 0 then
+    return
+  end
+  local cost = Prices.CraftCost(recipe)
+  local lines = { infoLine("To Craft:", cost and ns.Coins(cost) or "|cff9d9d9d?|r") }
+  local profit = Prices.Profit(recipe)
+  if profit then
+    local amount = profit.profit >= 0 and ns.Coins(profit.profit) or ("|cffff4040-|r" .. ns.Coins(-profit.profit))
+    table.insert(lines, infoLine("Profit:", amount .. (profit.source == "vendor" and " |cff9d9d9d(vendor)|r" or "")))
+  end
+  self.text:SetText(table.concat(lines, "\n"))
+  self.holder:ClearAllPoints()
+  self.holder:SetPoint("LEFT", form.Reagents, "LEFT", 0, -10)
+  self.holder:SetPoint("TOP", lowest, "BOTTOM", 0, -5)
+  self.holder:SetSize(220, 16 * #lines)
+  self.holder:SetFrameLevel(lowest:GetFrameLevel() + 5)
+  self.holder:Show()
+end
+
+local queueCraftInfo
+local hookedTheirs
+
+-- Auctionator makes its frame when the profession window loads, maybe after
+-- us, so hook it the first time we look.
+local function hookTheirs()
+  local theirs = _G.AuctionatorCraftingInfoProfessionsFrame
+  if not theirs or hookedTheirs == theirs then
+    return
+  end
+  hookedTheirs = theirs
+  for _, method in ipairs({ "ShowIfRelevant", "UpdateTotal" }) do
+    if type(theirs[method]) == "function" then
+      hooksecurefunc(theirs, method, queueCraftInfo)
+    end
+  end
+end
+
+queueCraftInfo = function()
+  C_Timer.After(0, function()
+    ns.SafeCall("craft info", hookTheirs)
+    ns.SafeCall("craft info", craftInfo.Update, craftInfo)
+  end)
+end
+
+ns.OnProfessionsLoaded(function()
+  local form = ProfessionsFrame.CraftingPage.SchematicForm
+  local holder = CreateFrame("Frame", nil, form)
+  holder:Hide()
+  local text = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  text:SetPoint("TOPLEFT")
+  text:SetJustifyH("LEFT")
+  text:SetSpacing(2)
+  craftInfo.holder, craftInfo.text = holder, text
+
+  if form.Init then
+    hooksecurefunc(form, "Init", queueCraftInfo)
+  end
+  form:HookScript("OnShow", queueCraftInfo)
+  if EventRegistry then
+    EventRegistry:RegisterCallback("Professions.RecipeSelected", queueCraftInfo, craftInfo)
+  end
+end, "craft info")
+
+ns.Listen("PRICES_CHANGED", queueCraftInfo)
+
 local queuePlanUpdate = ns.Debounce(function() plan:Update(false) end, 0.2)
 ns.On("BAG_UPDATE_DELAYED", queuePlanUpdate)
